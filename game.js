@@ -1633,6 +1633,12 @@
     else spawnGoblin();
   }
 
+  function hasJong(word) {
+    var c = word.charCodeAt(word.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return true;
+    return (c - 0xAC00) % 28 !== 0;
+  }
+
   function addBeacon(type, x, y) {
     var conf = {
       bless: { icon: '🕯️', label: '축복의 제단', color: '#ffd166' },
@@ -1645,7 +1651,7 @@
       r: 26, icon: conf.icon, label: conf.label, color: conf.color,
       life: type === 'reward' ? 999 : 40, pulse: 0, used: false
     });
-    if (type !== 'reward') toast(conf.icon + ' ' + conf.label + '이 나타났습니다');
+    if (type !== 'reward') toast(conf.icon + ' ' + conf.label + (hasJong(conf.label) ? '이' : '가') + ' 나타났습니다');
   }
 
   function spawnGoblin() {
@@ -4075,8 +4081,10 @@
     for (var i = 0; i < q.prob.choices.length; i++) {
       html += '<button class="qchoice" data-i="' + i + '"><span class="qnum">' + (i + 1) + '</span><span class="qtext">' + q.prob.choices[i] + '</span></button>';
     }
+    var note = q.reason === 'boss' ? '정답이면 방어막이 깨지고 큰 피해를 줍니다'
+      : (q.reason === 'shrine' ? '정답이면 큰 보상을 받습니다' : '첫 시도에 맞히면 정답 보너스');
     html += '</div><div class="quiz-feedback" id="quiz-feedback"></div>' +
-      '<div class="modal-foot" id="quiz-foot"><span class="quiz-note">첫 시도에 맞히면 정답 보너스</span></div>';
+      '<div class="modal-foot" id="quiz-foot"><span class="quiz-note">' + note + '</span></div>';
     openModal(html, 'quiz');
     var btns = $('modal').querySelectorAll('.qchoice');
     for (var b = 0; b < btns.length; b++) {
@@ -4117,8 +4125,11 @@
         if (i === q.prob.answer) btns[i].classList.add('correct');
       }
       Audio.levelup();
-      fb.innerHTML = '<span class="ok">정답!</span> ' +
-        (q.firstTry ? '첫 시도 성공 — 정답 보너스가 적용됩니다.' : '정답입니다. 보상이 열립니다.') +
+      var okMsg;
+      if (q.reason === 'boss') okMsg = '정답! 방어막이 깨집니다.';
+      else if (q.reason === 'shrine') okMsg = '정답! 큰 보상이 열립니다.';
+      else okMsg = q.firstTry ? '첫 시도 성공 — 정답 보너스가 적용됩니다.' : '정답입니다. 카드가 열립니다.';
+      fb.innerHTML = '<span class="ok">정답!</span> ' + okMsg +
         '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
       showQuizContinue('계속');
     } else {
