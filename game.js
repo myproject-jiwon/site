@@ -2551,12 +2551,12 @@
     'use strict';
 
     var UNITS = [
-      { id: 'frac', no: 1, name: '분수의 나눗셈', icon: '½', color: '#ffcf6b', sub: '분수÷자연수 · 분수÷분수 · 대분수' },
-      { id: 'dec', no: 2, name: '소수의 나눗셈', icon: '÷', color: '#7fd0ff', sub: '소수÷소수 · 몫 반올림' },
-      { id: 'space', no: 3, name: '공간과 입체', icon: '🧱', color: '#8fd0a0', sub: '쌓기나무 · 위에서 본 모양' },
-      { id: 'ratio', no: 4, name: '비례식과 비례배분', icon: '⚖️', color: '#c9a4ff', sub: '비의 성질 · 비례식 · 비례배분' },
-      { id: 'circle', no: 5, name: '원의 넓이', icon: '⭕', color: '#ff9a9a', sub: '원주 · 원의 넓이 · 색칠한 부분' },
-      { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', icon: '🧊', color: '#a8e6ff', sub: '구성 요소 · 전개도 · 회전체' }
+      { id: 'frac', no: 1, name: '분수의 나눗셈', icon: '½', color: '#ffcf6b', sub: '자연수·분수로 나누기' },
+      { id: 'dec', no: 2, name: '소수의 나눗셈', icon: '÷', color: '#7fd0ff', sub: '소수÷소수 · 반올림' },
+      { id: 'space', no: 3, name: '공간과 입체', icon: '🧱', color: '#8fd0a0', sub: '쌓기나무 · 본 모양' },
+      { id: 'ratio', no: 4, name: '비례식과 비례배분', icon: '⚖️', color: '#c9a4ff', sub: '비의 성질 · 비례배분' },
+      { id: 'circle', no: 5, name: '원의 넓이', icon: '⭕', color: '#ff9a9a', sub: '원주 · 넓이 · 색칠' },
+      { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', icon: '🧊', color: '#a8e6ff', sub: '전개도 · 회전체' }
     ];
 
     var PI = 3.14;
@@ -3626,7 +3626,7 @@
     }
     html += '<button class="unit-chip' + (menuUnit === 'all' ? ' sel' : '') + '" data-unit="all">' +
       '<div class="ui">🎲</div><div class="un">전체 단원 랜덤</div>' +
-      '<div class="us">혼합 던전 · 6개 단원이 섞여 나옵니다</div></button>';
+      '<div class="us">6개 단원 혼합</div></button>';
     box.innerHTML = html;
 
     var chips = box.querySelectorAll('.unit-chip');
