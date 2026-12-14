@@ -971,6 +971,219 @@ kbd {
   overflow: auto;
 }
 
+
+/* ============================================================
+   던전 선택 (6학년 2학기 단원)
+   ============================================================ */
+.unit-panel { grid-column: 1 / -1; }
+.unit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(154px, 1fr));
+  gap: 7px;
+}
+.unit-chip {
+  position: relative;
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(26, 27, 42, 0.72), rgba(11, 11, 18, 0.88));
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s, background 0.14s;
+}
+.unit-chip:hover { transform: translateY(-2px); border-color: rgba(232, 194, 104, 0.38); }
+.unit-chip.sel {
+  border-color: rgba(232, 194, 104, 0.85);
+  background: linear-gradient(160deg, rgba(64, 50, 22, 0.5), rgba(16, 15, 22, 0.94));
+  box-shadow: 0 0 0 1px rgba(232, 194, 104, 0.3), inset 0 0 22px rgba(232, 194, 104, 0.08);
+}
+.unit-chip .ui { font-size: 15px; line-height: 1; }
+.unit-chip .un { font-size: 12px; font-weight: 800; margin-top: 4px; letter-spacing: 0.01em; }
+.unit-chip .us { font-size: 9.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.unit-desc {
+  margin-top: 9px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.55;
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.unit-desc b { color: var(--gold); }
+
+/* ============================================================
+   수학 표기
+   ============================================================ */
+.frac {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: -0.52em;
+  text-align: center;
+  line-height: 1.06;
+  margin: 0 3px;
+  font-weight: 800;
+  font-size: 0.95em;
+}
+.frac .n { border-bottom: 1.6px solid currentColor; padding: 0 4px 1px; }
+.frac .d { padding: 1px 4px 0; }
+.mixed { display: inline-flex; align-items: center; gap: 1px; vertical-align: middle; font-weight: 800; }
+
+.grid3 {
+  display: inline-block;
+  margin: 10px auto 2px;
+  padding: 7px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid var(--line);
+}
+.grid-row { display: flex; gap: 3px; }
+.gcell {
+  font-family: monospace;
+  font-size: 21px;
+  line-height: 1.15;
+  color: #4a4f66;
+}
+.gcell.on { color: var(--gold); }
+
+/* ============================================================
+   지혜의 시험 (문제 모달)
+   ============================================================ */
+.modal.quiz { width: min(760px, 100%); }
+.quiz-head .quiz-unit {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid rgba(232, 194, 104, 0.32);
+  background: rgba(232, 194, 104, 0.08);
+  margin-bottom: 8px;
+}
+.quiz-q {
+  font-size: clamp(14.5px, 2.1vw, 18px);
+  line-height: 1.8;
+  color: #f4f5fd;
+  font-weight: 600;
+  text-align: center;
+  padding: 16px 16px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--line);
+  margin-bottom: 13px;
+  word-break: keep-all;
+}
+.quiz-q b { color: var(--gold); font-weight: 800; }
+.quiz-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.qchoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--line-2);
+  background: linear-gradient(170deg, rgba(30, 31, 48, 0.88), rgba(11, 11, 19, 0.94));
+  color: inherit;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.13s, border-color 0.15s, background 0.15s;
+  min-height: 54px;
+}
+.qchoice:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(232, 194, 104, 0.5); background: linear-gradient(170deg, rgba(46, 42, 30, 0.9), rgba(14, 13, 20, 0.95)); }
+.qchoice:disabled { cursor: default; }
+.qchoice .qnum {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.qchoice .qtext { flex: 1; line-height: 1.5; }
+.qchoice.correct {
+  border-color: rgba(88, 214, 141, 0.85);
+  background: rgba(40, 120, 80, 0.3);
+  box-shadow: 0 0 22px rgba(88, 214, 141, 0.22);
+}
+.qchoice.correct .qnum { border-color: #58d68d; color: #8fe0aa; }
+.qchoice.wrong {
+  border-color: rgba(255, 95, 109, 0.65);
+  background: rgba(120, 20, 35, 0.24);
+  opacity: 0.72;
+}
+.qchoice.wrong .qnum { border-color: #ff5f6d; color: #ff9aa4; }
+.quiz-feedback {
+  margin-top: 12px;
+  min-height: 18px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #c9cddf;
+  text-align: center;
+}
+.quiz-feedback .ok { color: #8fe0aa; font-weight: 900; }
+.quiz-feedback .no { color: #ff9aa4; font-weight: 900; }
+.hintbox {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(139, 123, 255, 0.1);
+  border: 1px solid rgba(139, 123, 255, 0.3);
+  color: #d9d3ff;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.hintbox b { color: #b9abff; }
+.quiz-note { font-size: 11px; color: var(--muted); }
+
+/* 문제 통계 */
+.qstat {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+.qstat h3 {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.qstat .qrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+  padding: 3px 0;
+}
+.qstat .qrow .qn { flex: 1; color: #d6d9e6; }
+.qstat .qrow .qv { font-family: var(--mono); font-size: 10.5px; color: var(--gold); min-width: 76px; text-align: right; }
+.qstat .bar2 {
+  flex: 0 0 auto;
+  width: 62px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.qstat .bar2 i { display: block; height: 100%; background: linear-gradient(90deg, #2f6ecb, #79c4ff); }
+.result-unit {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin: -2px 0 10px;
+  letter-spacing: 0.04em;
+}
+
 /* ============================================================
    반응형
    ============================================================ */
@@ -991,6 +1204,13 @@ kbd {
   .card .cicon { font-size: 18px; margin: 5px 0 4px; }
   .cards { gap: 6px; }
   .btn-primary { padding: 13px 32px; font-size: 15px; }
+  .quiz-choices { grid-template-columns: 1fr; gap: 7px; }
+  .qchoice { min-height: 46px; padding: 10px 11px; font-size: 13.5px; }
+  .quiz-q { padding: 12px; font-size: 14px; line-height: 1.7; }
+  .unit-grid { grid-template-columns: 1fr 1fr; }
+  .unit-chip { padding: 8px 9px; }
+  .unit-chip .un { font-size: 11px; }
+  .unit-chip .us { font-size: 9px; }
 }
 @media (max-width: 480px) {
   .card .key { display: none; }

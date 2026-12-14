@@ -818,6 +818,7 @@
     if (!e || e.dead) return;
     opts = opts || {};
     var dmg = Math.max(1, amount);
+    if (e.boss && e.shield) dmg *= 0.22;
     e.hp -= dmg;
     e.flash = 0.1;
     G.damageDealt += dmg;
@@ -1291,6 +1292,20 @@
     return { x: clamp(x, -ARENA + 24, ARENA - 24), y: clamp(y, -ARENA + 24, ARENA - 24) };
   }
 
+  function spawnEdgePos(extra) {
+    var hw = view.w / 2, hh = view.h / 2;
+    var a = Math.random() * TAU;
+    var c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    var d1 = c > 0.0001 ? hw / c : 1e9;
+    var d2 = s > 0.0001 ? hh / s : 1e9;
+    var d = Math.min(d1, d2) + (extra || 60) + rand(0, 90);
+    d = clamp(d, 320, 1500);
+    return {
+      x: clamp(G.player.x + Math.cos(a) * d, -ARENA + 24, ARENA - 24),
+      y: clamp(G.player.y + Math.sin(a) * d, -ARENA + 24, ARENA - 24)
+    };
+  }
+
   function spawnEnemy(typeId, x, y, elite) {
     var base = ENEMIES[typeId];
     if (!base) return null;
@@ -1348,6 +1363,8 @@
       hitCd: 0,
       atkT: 1.6,
       atkCd: b.atkCd,
+      shield: true,
+      quizDone: false,
       phase: 0,
       wob: 0,
       pattern: 0,
@@ -1485,6 +1502,12 @@
     b.x = clamp(b.x, -ARENA + 30, ARENA - 30);
     b.y = clamp(b.y, -ARENA + 30, ARENA - 30);
 
+    if (b.shield && !b.quizDone && b.hp < b.maxHp * 0.985 && G.state === 'play') {
+      b.quizDone = true;
+      openQuizForBoss(b);
+      return;
+    }
+
     var rr = b.r + p.r;
     if (dist2(b.x, b.y, p.x, p.y) < rr * rr && b.hitCd <= 0) {
       damagePlayer(b.dmg);
@@ -1540,7 +1563,7 @@
   function spawnBatch(n) {
     for (var i = 0; i < n; i++) {
       if (G.enemies.length >= SPAWN_CAP) return;
-      var pos = spawnPos(Math.max(view.w, view.h) * 0.62 + 60, Math.max(view.w, view.h) * 0.78 + 200);
+      var pos = spawnEdgePos(50);
       spawnEnemy(pickType(), pos.x, pos.y, false);
     }
   }
@@ -1556,7 +1579,7 @@
 
   function spawnElite() {
     if (G.enemies.length >= SPAWN_CAP) return;
-    var pos = spawnPos(420, 560);
+    var pos = spawnEdgePos(130);
     var types = ['ghoul', 'brute', 'wraith', 'skeleton'];
     if (G.t > 150) types.push('golem', 'wraithlord');
     var e = spawnEnemy(pick(types), pos.x, pos.y, true);
@@ -1568,8 +1591,8 @@
 
   function updateSpawning(dt) {
     G.spawnAcc += dt;
-    var interval = Math.max(0.16, 0.95 - G.t * 0.0021);
-    var batch = 1 + Math.floor(G.t / 130);
+    var interval = Math.max(0.15, 0.62 - G.t * 0.0018);
+    var batch = 1 + Math.floor(G.t / 110);
     while (G.spawnAcc >= interval) {
       G.spawnAcc -= interval;
       if (G.enemies.length < SPAWN_CAP) spawnBatch(batch);
@@ -1603,7 +1626,7 @@
   /* ---------------------------------------------------------------- 필드 이벤트 */
   function spawnFieldEvent() {
     var roll = Math.random();
-    var pos = spawnPos(280, 460);
+    var pos = spawnEdgePos(180);
     if (roll < 0.4) addBeacon('bless', pos.x, pos.y);
     else if (roll < 0.66) addBeacon('gamble', pos.x, pos.y);
     else if (roll < 0.86) addBeacon('rush', pos.x, pos.y);
@@ -1626,7 +1649,7 @@
   }
 
   function spawnGoblin() {
-    var pos = spawnPos(360, 480);
+    var pos = spawnEdgePos(200);
     var e = spawnEnemy('imp', pos.x, pos.y, false);
     if (!e) return;
     e.goblin = true;
@@ -2512,6 +2535,913 @@
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     drawWorld(t);
   }
+  /* ==========================================================================
+     수학 문제 엔진 — 초등 6학년 2학기
+     단원: 분수의 나눗셈 / 소수의 나눗셈 / 공간과 입체 / 비례식과 비례배분
+           / 원의 넓이 / 원기둥, 원뿔, 구
+     모든 문제는 생성 시점에 정답을 계산하고, 오답 보기는 정답과 다른 값만 남깁니다.
+     ========================================================================== */
+  var MATHBANK = (function () {
+    'use strict';
+
+    var UNITS = [
+      { id: 'frac', no: 1, name: '분수의 나눗셈', icon: '½', color: '#ffcf6b', sub: '분수÷자연수 · 분수÷분수 · 대분수' },
+      { id: 'dec', no: 2, name: '소수의 나눗셈', icon: '÷', color: '#7fd0ff', sub: '소수÷소수 · 몫 반올림' },
+      { id: 'space', no: 3, name: '공간과 입체', icon: '🧱', color: '#8fd0a0', sub: '쌓기나무 · 위에서 본 모양' },
+      { id: 'ratio', no: 4, name: '비례식과 비례배분', icon: '⚖️', color: '#c9a4ff', sub: '비의 성질 · 비례식 · 비례배분' },
+      { id: 'circle', no: 5, name: '원의 넓이', icon: '⭕', color: '#ff9a9a', sub: '원주 · 원의 넓이 · 색칠한 부분' },
+      { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', icon: '🧊', color: '#a8e6ff', sub: '구성 요소 · 전개도 · 회전체' }
+    ];
+
+    var PI = 3.14;
+    var EPS = 1e-6;
+
+    function gcd(a, b) {
+      a = Math.abs(a); b = Math.abs(b);
+      while (b) { var t = a % b; a = b; b = t; }
+      return a || 1;
+    }
+    function rint(a, b) { return Math.floor(a + Math.random() * (b - a + 1)); }
+    function round2(x) { return Math.round(x * 100) / 100; }
+    function num(x) { var r = round2(x); return String(r); }
+
+    /* ---- 표시 ---- */
+    function frN(n, d) {
+      var g = gcd(n, d); n = n / g; d = d / g;
+      if (d === 1) return '<b>' + n + '</b>';
+      return '<span class="frac"><span class="n">' + n + '</span><span class="d">' + d + '</span></span>';
+    }
+    function mixedN(w, n, d) {
+      if (n === 0) return '<b>' + w + '</b>';
+      return '<span class="mixed"><b>' + w + '</b>' + frN(n, d) + '</span>';
+    }
+    /* 약분해서, 가분수면 대분수로 */
+    function fracAny(n, d) {
+      var g = gcd(n, d); n = n / g; d = d / g;
+      if (d === 1) return { html: '<b>' + n + '</b>', val: n };
+      if (n > d) { var w = Math.floor(n / d); return { html: mixedN(w, n - w * d, d), val: n / d }; }
+      return { html: frN(n, d), val: n / d };
+    }
+    function fracProper(n, d) {
+      var g = gcd(n, d); n = n / g; d = d / g;
+      return { html: frN(n, d), val: n / d };
+    }
+
+    function randProper() {
+      var d = rint(2, 9);
+      var n = rint(1, d - 1);
+      var g = gcd(n, d);
+      return { n: n / g, d: d / g };
+    }
+
+    function gridHTML(rows) {
+      var h = '<div class="grid3">';
+      for (var i = 0; i < rows.length; i++) {
+        h += '<div class="grid-row">';
+        for (var j = 0; j < rows[i].length; j++) {
+          h += '<span class="gcell' + (rows[i][j] ? ' on' : '') + '">' + (rows[i][j] ? '■' : '□') + '</span>';
+        }
+        h += '</div>';
+      }
+      return h + '</div>';
+    }
+
+    function randGrid(cols, rows, onCount) {
+      var cells = [];
+      for (var i = 0; i < cols * rows; i++) cells.push(i < onCount ? 1 : 0);
+      shuffle(cells);
+      var out = [];
+      for (var r = 0; r < rows; r++) out.push(cells.slice(r * cols, r * cols + cols));
+      return out;
+    }
+
+    /* ---- 문제 조립 ---- */
+    function build(unit, qHTML, correct, wrongs, hint, sol) {
+      var opts = [correct];
+      for (var i = 0; i < wrongs.length; i++) {
+        var w = wrongs[i];
+        if (!w || typeof w.val !== 'number' || !isFinite(w.val)) continue;
+        var dup = false;
+        for (var j = 0; j < opts.length; j++) {
+          if (Math.abs(opts[j].val - w.val) <= EPS * Math.max(1, Math.abs(w.val))) { dup = true; break; }
+        }
+        if (!dup) opts.push(w);
+        if (opts.length === 4) break;
+      }
+      if (opts.length < 4) return null;
+      var arr = opts.slice();
+      shuffle(arr);
+      var answer = 0;
+      for (var k = 0; k < arr.length; k++) if (arr[k] === correct) answer = k;
+      return {
+        unit: unit.id, unitName: unit.name, unitNo: unit.no,
+        q: qHTML,
+        choices: arr.map(function (o) { return o.html; }),
+        answer: answer,
+        hint: hint,
+        sol: sol
+      };
+    }
+
+    /* ================= 단원 1. 분수의 나눗셈 ================= */
+    function gFracDivNat(hard) {
+      var U = UNITS[0];
+      var f = randProper();
+      var n = rint(2, hard ? 9 : 6);
+      var r = fracAny(f.n, f.d * n);
+      return build(U,
+        '<p>' + frN(f.n, f.d) + ' ÷ ' + n + ' 의 몫은 얼마입니까?</p>',
+        r,
+        [
+          fracProper(f.n * n, f.d),
+          fracProper(f.d, f.n * n),
+          fracProper(f.n, f.d + n),
+          fracProper(f.n * n, f.d * n)
+        ],
+        '분수를 자연수로 나눌 때는 분모에 그 자연수를 곱합니다.',
+        frN(f.n, f.d) + ' ÷ ' + n + ' = ' + frN(f.n, f.d * n)
+      );
+    }
+
+    function gFracDivFrac(hard) {
+      var U = UNITS[0];
+      var a = randProper(), b = randProper();
+      var r = fracAny(a.n * b.d, a.d * b.n);
+      return build(U,
+        '<p>' + frN(a.n, a.d) + ' ÷ ' + frN(b.n, b.d) + ' 의 몫은 얼마입니까?</p>',
+        r,
+        [
+          fracAny(a.n * b.n, a.d * b.d),
+          fracAny(a.d * b.n, a.n * b.d),
+          fracAny(a.n + b.n, a.d + b.d),
+          fracAny(a.d * b.d, a.n * b.n)
+        ],
+        '나누는 분수의 분모와 분자를 바꾸어 곱합니다.',
+        frN(a.n, a.d) + ' ÷ ' + frN(b.n, b.d) + ' = ' + frN(a.n, a.d) + ' × ' + frN(b.d, b.n) + ' = ' + frN(a.n * b.d, a.d * b.n)
+      );
+    }
+
+    function gNatDivFrac(hard) {
+      var U = UNITS[0];
+      var f = randProper();
+      var n = rint(2, hard ? 9 : 6);
+      var r = fracAny(n * f.d, f.n);
+      return build(U,
+        '<p>' + n + ' ÷ ' + frN(f.n, f.d) + ' 의 몫은 얼마입니까?</p>',
+        r,
+        [
+          fracProper(n * f.n, f.d),
+          fracProper(f.n, n * f.d),
+          fracAny(n + f.n, f.d),
+          fracAny(n * f.d * 2, f.n)
+        ],
+        '자연수를 분수로 나눌 때도 나누는 수의 역수를 곱합니다.',
+        n + ' ÷ ' + frN(f.n, f.d) + ' = ' + n + ' × ' + frN(f.d, f.n) + ' = ' + frN(n * f.d, f.n)
+      );
+    }
+
+    function gMixedDiv(hard) {
+      var U = UNITS[0];
+      var w1 = rint(1, 3), d1 = rint(2, 6), n1 = rint(1, d1 - 1);
+      var w2 = rint(1, 2), d2 = rint(2, 6), n2 = rint(1, d2 - 1);
+      var A = w1 * d1 + n1, B = d1, C = w2 * d2 + n2, D = d2;
+      var r = fracAny(A * D, B * C);
+      return build(U,
+        '<p>' + mixedN(w1, n1, d1) + ' ÷ ' + mixedN(w2, n2, d2) + ' 의 몫은 얼마입니까?</p>',
+        r,
+        [
+          fracAny(A * C, B * D),
+          fracAny(B * C, A * D),
+          fracAny(A + C, B + D),
+          fracAny(A * D * 2, B * C)
+        ],
+        '대분수를 가분수로 바꾼 뒤, 나누는 수의 역수를 곱합니다.',
+        mixedN(w1, n1, d1) + ' = ' + frN(A, B) + ', ' + mixedN(w2, n2, d2) + ' = ' + frN(C, D) +
+        ' → ' + frN(A, B) + ' × ' + frN(D, C) + ' = ' + frN(A * D, B * C)
+      );
+    }
+
+    function gFracWord(hard) {
+      var U = UNITS[0];
+      var kind = rint(1, 3);
+      if (kind === 1) {
+        var d1 = rint(3, 6), n1 = rint(2, d1 * 2), people = rint(2, 4);
+        while (n1 % d1 === 0) { n1 = rint(2, d1 * 2); }
+        var r1 = fracAny(n1, d1 * people);
+        return build(U,
+          '<p>길이가 ' + frN(n1, d1) + ' m인 철사를 ' + people + '명이 똑같이 나누어 가졌습니다. 한 명이 가진 철사의 길이는 몇 m입니까?</p>',
+          r1,
+          [fracAny(n1 * people, d1), fracAny(d1, n1 * people), fracAny(n1, d1 + people), fracAny(n1 + people, d1)],
+          '전체 길이를 사람 수로 똑같이 나누면 됩니다.',
+          frN(n1, d1) + ' ÷ ' + people + ' = ' + frN(n1, d1 * people)
+        );
+      }
+      if (kind === 2) {
+        var d2 = rint(3, 8), pieces = rint(3, 7);
+        var total = pieces;
+        var r2 = { html: '<b>' + total + '</b>봉지', val: total };
+        return build(U,
+          '<p>' + frN(total, d2) + ' kg의 과자를 한 봉지에 ' + frN(1, d2) + ' kg씩 담으려고 합니다. 모두 몇 봉지에 담을 수 있습니까?</p>',
+          r2,
+          [
+            { html: '<b>' + (total + 1) + '</b>봉지', val: total + 1 },
+            { html: '<b>' + (total - 1) + '</b>봉지', val: total - 1 },
+            { html: '<b>' + (total * d2) + '</b>봉지', val: total * d2 },
+            { html: '<b>' + d2 + '</b>봉지', val: d2 }
+          ],
+          '전체 무게를 한 봉지의 무게로 나눕니다.',
+          frN(total, d2) + ' ÷ ' + frN(1, d2) + ' = ' + frN(total, d2) + ' × ' + d2 + ' = ' + total + '봉지'
+        );
+      }
+      /* 어떤 수 구하기 */
+      var a = randProper(), b = randProper();
+      var target = fracAny(a.n * b.n, a.d * b.d);
+      return build(U,
+        '<p>어떤 수를 ' + frN(a.n, a.d) + '(으)로 나누었더니 ' + frN(b.n, b.d) + '이(가) 되었습니다. 어떤 수는 얼마입니까?</p>',
+        target,
+        [
+          fracAny(a.d * b.d, a.n * b.n),
+          fracAny(a.n + b.n, a.d + b.d),
+          fracAny(a.n * b.d, a.d * b.n),
+          fracAny(a.d * b.n, a.n * b.d)
+        ],
+        '어떤 수 = 몫 × 나누는 수 입니다.',
+        frN(b.n, b.d) + ' × ' + frN(a.n, a.d) + ' = ' + frN(a.n * b.n, a.d * b.d)
+      );
+    }
+
+    /* ================= 단원 2. 소수의 나눗셈 ================= */
+    function gDecDivDec(hard) {
+      var U = UNITS[1];
+      var q = rint(2, 9);
+      var d10 = rint(11, 45);
+      var a10 = q * d10;
+      var a = a10 / 10, d = d10 / 10;
+      var correct = { html: '<b>' + q + '</b>', val: q };
+      return build(U,
+        '<p>' + num(a) + ' ÷ ' + num(d) + ' 의 몫은 얼마입니까?</p>',
+        correct,
+        [
+          { html: '<b>' + num(q / 10) + '</b>', val: q / 10 },
+          { html: '<b>' + num(q * 10) + '</b>', val: q * 10 },
+          { html: '<b>' + num(q + 1) + '</b>', val: q + 1 },
+          { html: '<b>' + num(a - d) + '</b>', val: a - d }
+        ],
+        '두 수의 소수점을 같은 자리만큼 오른쪽으로 옮겨 자연수의 나눗셈으로 바꿉니다.',
+        num(a) + ' ÷ ' + num(d) + ' = ' + a10 + ' ÷ ' + d10 + ' = ' + q
+      );
+    }
+
+    function gDecDivDecDecimal(hard) {
+      var U = UNITS[1];
+      var d10 = rint(12, 45);
+      var q10 = rint(12, 45);
+      var a = (d10 * q10) / 100;
+      var q = q10 / 10;
+      var correct = { html: '<b>' + num(q) + '</b>', val: q };
+      return build(U,
+        '<p>' + num(a) + ' ÷ ' + num(d10 / 10) + ' 의 몫은 얼마입니까?</p>',
+        correct,
+        [
+          { html: '<b>' + num(q * 10) + '</b>', val: q * 10 },
+          { html: '<b>' + num(q / 10) + '</b>', val: q / 10 },
+          { html: '<b>' + num(q + 0.5) + '</b>', val: q + 0.5 },
+          { html: '<b>' + num(q - 0.4) + '</b>', val: q - 0.4 }
+        ],
+        '나누는 수의 소수점을 오른쪽으로 옮긴 만큼 나뉘는 수의 소수점도 옮깁니다.',
+        num(a) + ' ÷ ' + num(d10 / 10) + ' = ' + (d10 * q10) + ' ÷ ' + d10 + ' = ' + num(q)
+      );
+    }
+
+    function gDecRound(hard) {
+      var U = UNITS[1];
+      var d10 = rint(11, 35);
+      var a100;
+      var tries = 0;
+      var v, rounded;
+      do {
+        a100 = rint(d10 * 12, d10 * 45);
+        v = (a100 / 100) / (d10 / 10);
+        rounded = Math.round(v * 10) / 10;
+        tries++;
+      } while ((Math.abs((v * 10) % 1 - 0.5) < 0.04 || rounded === v) && tries < 30);
+      var a = a100 / 100, d = d10 / 10;
+      var correct = { html: '<b>' + num(rounded) + '</b>', val: rounded };
+      return build(U,
+        '<p>' + num(a) + ' ÷ ' + num(d) + ' 의 몫을 소수 첫째 자리까지 반올림하여 나타내면 얼마입니까?</p>',
+        correct,
+        [
+          { html: '<b>' + num(rounded + 0.1) + '</b>', val: rounded + 0.1 },
+          { html: '<b>' + num(rounded - 0.1) + '</b>', val: rounded - 0.1 },
+          { html: '<b>' + num(Math.floor(v * 10) / 10) + '</b>', val: Math.floor(v * 10) / 10 },
+          { html: '<b>' + num(rounded + 0.2) + '</b>', val: rounded + 0.2 }
+        ],
+        '몫을 소수 둘째 자리까지 구한 뒤, 둘째 자리에서 반올림합니다.',
+        num(a) + ' ÷ ' + num(d) + ' = ' + num(v) + '… → 소수 첫째 자리까지 반올림하면 ' + num(rounded)
+      );
+    }
+
+    function gDecWord(hard) {
+      var U = UNITS[1];
+      var kind = rint(1, 3);
+      if (kind === 1) {
+        var q = rint(4, 9), d10 = rint(15, 45);
+        var a = (q * d10) / 10;
+        return build(U,
+          '<p>' + num(a) + ' L의 주스를 ' + num(d10 / 10) + ' L씩 컵에 나누어 담으려고 합니다. 모두 몇 컵에 담을 수 있습니까?</p>',
+          { html: '<b>' + q + '</b>컵', val: q },
+          [
+            { html: '<b>' + (q + 1) + '</b>컵', val: q + 1 },
+            { html: '<b>' + (q - 1) + '</b>컵', val: q - 1 },
+            { html: '<b>' + (q * 10) + '</b>컵', val: q * 10 },
+            { html: '<b>' + (q + 2) + '</b>컵', val: q + 2 }
+          ],
+          '전체 양을 한 컵의 양으로 나눕니다.',
+          num(a) + ' ÷ ' + num(d10 / 10) + ' = ' + (q * d10) + ' ÷ ' + d10 + ' = ' + q + '컵'
+        );
+      }
+      if (kind === 2) {
+        var q2 = rint(4, 9);
+        var dd = rint(15, 45); /* 0.15 ~ 0.45 */
+        var total = (q2 * dd) / 100;
+        return build(U,
+          '<p>길이가 ' + num(total) + ' m인 철사를 ' + num(dd / 100) + ' m씩 자르면 모두 몇 도막이 됩니까?</p>',
+          { html: '<b>' + q2 + '</b>도막', val: q2 },
+          [
+            { html: '<b>' + (q2 + 1) + '</b>도막', val: q2 + 1 },
+            { html: '<b>' + (q2 - 1) + '</b>도막', val: q2 - 1 },
+            { html: '<b>' + (q2 * 10) + '</b>도막', val: q2 * 10 },
+            { html: '<b>' + dd + '</b>도막', val: dd }
+          ],
+          '전체 길이를 한 도막의 길이로 나눕니다.',
+          num(total) + ' ÷ ' + num(dd / 100) + ' = ' + (q2 * dd) + ' ÷ ' + dd + ' = ' + q2 + '도막'
+        );
+      }
+      var q3 = rint(3, 8), w = rint(2, 6);
+      return build(U,
+        '<p>무게가 ' + num(q3 * w / 10) + ' kg인 상자를 한 사람이 ' + num(w / 10) + ' kg씩 옮길 때, 이 상자를 옮기는 데 몇 명이 필요합니까?</p>',
+        { html: '<b>' + q3 + '</b>명', val: q3 },
+        [
+          { html: '<b>' + (q3 + 1) + '</b>명', val: q3 + 1 },
+          { html: '<b>' + (q3 - 1) + '</b>명', val: q3 - 1 },
+          { html: '<b>' + (q3 * 10) + '</b>명', val: q3 * 10 },
+          { html: '<b>' + w + '</b>명', val: w }
+        ],
+        '전체 무게를 한 사람이 옮기는 무게로 나눕니다.',
+        num(q3 * w / 10) + ' ÷ ' + num(w / 10) + ' = ' + (q3 * w) + ' ÷ ' + w + ' = ' + q3 + '명'
+      );
+    }
+
+    /* ================= 단원 3. 공간과 입체 ================= */
+    function gSpaceLayers(hard) {
+      var U = UNITS[2];
+      var on = rint(4, 7);
+      var per = rint(2, 3);
+      var grid = randGrid(3, 3, on);
+      var total = on * per;
+      return build(U,
+        '<p>아래는 쌓기나무를 <b>위에서 본 모양</b>입니다. ■가 있는 자리마다 똑같이 ' + per + '개씩 쌓았을 때, 쌓기나무는 모두 몇 개입니까?</p>' + gridHTML(grid),
+        { html: '<b>' + total + '</b>개', val: total },
+        [
+          { html: '<b>' + (on + per) + '</b>개', val: on + per },
+          { html: '<b>' + (total + per) + '</b>개', val: total + per },
+          { html: '<b>' + (total - per) + '</b>개', val: total - per },
+          { html: '<b>' + (on * 9) + '</b>개', val: on * 9 }
+        ],
+        '■가 있는 자리의 수를 세고, 자리마다 쌓은 개수를 곱합니다.',
+        '■ ' + on + '자리 × ' + per + '개 = ' + total + '개'
+      );
+    }
+
+    function gSpaceFloors(hard) {
+      var U = UNITS[2];
+      var f1 = rint(6, 12), f2 = rint(3, 7), f3 = rint(1, 3);
+      var total = f1 + f2 + f3;
+      return build(U,
+        '<p>쌓기나무를 1층에 ' + f1 + '개, 2층에 ' + f2 + '개, 3층에 ' + f3 + '개 쌓았습니다. 쌓기나무는 모두 몇 개입니까?</p>',
+        { html: '<b>' + total + '</b>개', val: total },
+        [
+          { html: '<b>' + f1 + '</b>개', val: f1 },
+          { html: '<b>' + (f1 + f2) + '</b>개', val: f1 + f2 },
+          { html: '<b>' + (total + 2) + '</b>개', val: total + 2 },
+          { html: '<b>' + (f1 * f2) + '</b>개', val: f1 * f2 }
+        ],
+        '층별로 쌓은 개수를 모두 더합니다.',
+        f1 + ' + ' + f2 + ' + ' + f3 + ' = ' + total + '개'
+      );
+    }
+
+    function gSpaceCube(hard) {
+      var U = UNITS[2];
+      var n = rint(2, 5);
+      var total = n * n * n;
+      return build(U,
+        '<p>한 모서리에 쌓기나무를 ' + n + '개씩 놓아 정육면체를 만들려고 합니다. 쌓기나무는 모두 몇 개 필요합니까?</p>',
+        { html: '<b>' + total + '</b>개', val: total },
+        [
+          { html: '<b>' + (n * n) + '</b>개', val: n * n },
+          { html: '<b>' + (n * 12) + '</b>개', val: n * 12 },
+          { html: '<b>' + (n * 6) + '</b>개', val: n * 6 },
+          { html: '<b>' + (n * n + n) + '</b>개', val: n * n + n }
+        ],
+        '정육면체는 가로·세로·높이에 놓인 개수를 모두 곱합니다.',
+        n + ' × ' + n + ' × ' + n + ' = ' + total + '개'
+      );
+    }
+
+    function gSpaceMin(hard) {
+      var U = UNITS[2];
+      var on = rint(4, 8);
+      var grid = randGrid(3, 3, on);
+      return build(U,
+        '<p>아래는 쌓기나무를 <b>위에서 본 모양</b>입니다. 이 모양이 되도록 쌓기나무를 <b>가장 적게</b> 사용할 때, 쌓기나무는 모두 몇 개입니까?</p>' + gridHTML(grid),
+        { html: '<b>' + on + '</b>개', val: on },
+        [
+          { html: '<b>' + (on + 1) + '</b>개', val: on + 1 },
+          { html: '<b>' + (on + 3) + '</b>개', val: on + 3 },
+          { html: '<b>' + (on * 2) + '</b>개', val: on * 2 },
+          { html: '<b>9</b>개', val: 9 }
+        ],
+        '위에서 본 모양의 ■ 자리마다 1개씩만 놓으면 가장 적습니다.',
+        '■ ' + on + '자리 × 1개 = ' + on + '개'
+      );
+    }
+
+    var SPACE_CONCEPT = [
+      {
+        q: '쌓기나무를 <b>앞에서 본 모양</b>과 <b>위에서 본 모양</b>을 함께 보면 알 수 있는 것은 무엇입니까?',
+        c: '쌓기나무의 전체 개수와 쌓은 모양',
+        w: ['쌓기나무의 색깔', '쌓기나무의 무게', '쌓기나무를 쌓은 순서'],
+        h: '여러 방향에서 본 모양을 함께 보면 입체의 모양을 짐작할 수 있습니다.',
+        s: '앞에서 본 모양과 위에서 본 모양을 함께 보면 쌓기나무의 개수와 쌓은 모양을 알 수 있습니다.'
+      },
+      {
+        q: '쌓기나무 6개로 만든 모양을 옆에서 보았습니다. 이 모양에서 알 수 <b>없는</b> 것은 무엇입니까?',
+        c: '쌓기나무의 개수',
+        w: ['가장 높이 쌓은 층의 수', '옆에서 보이는 칸의 수', '쌓기나무를 쌓은 높이'],
+        h: '옆에서 본 모양만으로는 뒤쪽에 숨은 쌓기나무를 셀 수 없습니다.',
+        s: '옆에서 본 모양에는 보이지 않는 쌓기나무가 있을 수 있어 전체 개수는 알 수 없습니다.'
+      }
+    ];
+
+    function gSpaceConcept(hard) {
+      var U = UNITS[2];
+      var item = SPACE_CONCEPT[rint(0, SPACE_CONCEPT.length - 1)];
+      var opts = [{ html: item.c, val: 10 }];
+      for (var i = 0; i < item.w.length; i++) opts.push({ html: item.w[i], val: 11 + i });
+      var arr = opts.slice();
+      shuffle(arr);
+      var answer = 0;
+      for (var k = 0; k < arr.length; k++) if (arr[k].val === 10) answer = k;
+      return {
+        unit: U.id, unitName: U.name, unitNo: U.no,
+        q: '<p>' + item.q + '</p>',
+        choices: arr.map(function (o) { return o.html; }),
+        answer: answer, hint: item.h, sol: item.s
+      };
+    }
+
+    /* ================= 단원 4. 비례식과 비례배분 ================= */
+    function gRatioProperty(hard) {
+      var U = UNITS[3];
+      var a = rint(2, 9), b = rint(2, 9), k = rint(2, 6);
+      while (a === b) b = rint(2, 9);
+      var lab = a + ' : ' + b;
+      return build(U,
+        '<p>비 ' + lab + '의 전항과 후항에 각각 ' + k + '을(를) 곱한 비는?</p>',
+        { html: (a * k) + ' : ' + (b * k), val: (a * k) * 100 + b * k },
+        [
+          { html: (a + k) + ' : ' + (b + k), val: (a + k) * 100 + b + k },
+          { html: (a * k) + ' : ' + b, val: (a * k) * 100 + b },
+          { html: a + ' : ' + (b * k), val: a * 100 + b * k },
+          { html: (a * k) + ' : ' + (b * k + k), val: (a * k) * 100 + b * k + k }
+        ],
+        '비의 전항과 후항에 같은 수를 곱해도 비의 값은 변하지 않습니다.',
+        a + ' : ' + b + ' = ' + (a * k) + ' : ' + (b * k)
+      );
+    }
+
+    function gRatioSimplest(hard) {
+      var U = UNITS[3];
+      var a = rint(2, 9), b = rint(2, 9), k = rint(2, 7);
+      while (a === b) b = rint(2, 9);
+      var g = gcd(a, b);
+      var sa = a / g, sb = b / g;
+      var A = a * k, B = b * k;
+      return build(U,
+        '<p>' + A + ' : ' + B + '을 가장 간단한 자연수의 비로 나타내면?</p>',
+        { html: (sa === sb) ? '1 : 1' : sa + ' : ' + sb, val: sa * 100 + sb },
+        [
+          { html: sb + ' : ' + sa, val: sb * 100 + sa },
+          { html: (sa + 1) + ' : ' + sb, val: (sa + 1) * 100 + sb },
+          { html: sa + ' : ' + (sb + 1), val: sa * 100 + sb + 1 },
+          { html: (sa * 2) + ' : ' + sb, val: sa * 200 + sb }
+        ],
+        '두 수를 최대공약수로 나누면 가장 간단한 자연수의 비가 됩니다.',
+        A + ' : ' + B + ' = ' + sa + ' : ' + sb
+      );
+    }
+
+    function gProportionBlank(hard) {
+      var U = UNITS[3];
+      var a = rint(2, 8), b = rint(2, 8), k = rint(2, 6);
+      while (a === b) b = rint(2, 8);
+      var c = a * k, d = b * k;
+      return build(U,
+        '<p>비례식 ' + a + ' : ' + b + ' = ' + c + ' : □ 가 성립할 때, □에 알맞은 수는?</p>',
+        { html: '<b>' + d + '</b>', val: d },
+        [
+          { html: '<b>' + (d + b) + '</b>', val: d + b },
+          { html: '<b>' + (d - 1) + '</b>', val: d - 1 },
+          { html: '<b>' + (c + a) + '</b>', val: c + a },
+          { html: '<b>' + (a + b + c) + '</b>', val: a + b + c }
+        ],
+        '비례식에서 외항의 곱과 내항의 곱은 같습니다.',
+        a + ' × □ = ' + b + ' × ' + c + ' → □ = ' + (b * c) + ' ÷ ' + a + ' = ' + d
+      );
+    }
+
+    function gProportionBlank2(hard) {
+      var U = UNITS[3];
+      var a = rint(2, 9), b = rint(2, 9), k = rint(2, 6);
+      while (a === b) b = rint(2, 9);
+      var c = a * k, d = b * k;
+      return build(U,
+        '<p>비례식 ' + a + ' : □ = ' + c + ' : ' + d + ' 가 성립할 때, □에 알맞은 수는?</p>',
+        { html: '<b>' + b + '</b>', val: b },
+        [
+          { html: '<b>' + (b + 1) + '</b>', val: b + 1 },
+          { html: '<b>' + (b - 1) + '</b>', val: b - 1 },
+          { html: '<b>' + (a * c) + '</b>', val: a * c },
+          { html: '<b>' + (d + a) + '</b>', val: d + a }
+        ],
+        '비례식의 성질을 이용해 식을 세웁니다.',
+        a + ' × ' + d + ' = □ × ' + c + ' → □ = ' + (a * d) + ' ÷ ' + c + ' = ' + b
+      );
+    }
+
+    function gDistribute(hard) {
+      var U = UNITS[3];
+      if (hard) {
+        var a1 = rint(1, 4), b1 = rint(2, 6), c1 = rint(2, 7);
+        var parts = a1 + b1 + c1;
+        var unitAmt = rint(3, 9) * 1000;
+        var total = parts * unitAmt;
+        var biggest = Math.max(a1, b1, c1) * unitAmt;
+        var who = biggest === c1 * unitAmt ? 'C' : (biggest === b1 * unitAmt ? 'B' : 'A');
+        return build(U,
+          '<p>돈 ' + total + '원을 세 사람 A, B, C에게 ' + a1 + ' : ' + b1 + ' : ' + c1 + '의 비로 나누어 주려고 합니다. 가장 많이 받는 사람이 받는 돈은 얼마입니까?</p>',
+          { html: '<b>' + biggest + '</b>원', val: biggest },
+          [
+            { html: '<b>' + (unitAmt * (parts - 1)) + '</b>원', val: unitAmt * (parts - 1) },
+            { html: '<b>' + (total / parts | 0) + '</b>원', val: Math.floor(total / parts) },
+            { html: '<b>' + (biggest + unitAmt) + '</b>원', val: biggest + unitAmt },
+            { html: '<b>' + (total - unitAmt) + '</b>원', val: total - unitAmt }
+          ],
+          '전체를 비의 합으로 나눈 1개의 크기를 먼저 구합니다.',
+          '비의 합 = ' + parts + ', 1개 = ' + total + ' ÷ ' + parts + ' = ' + unitAmt + '원 → 가장 큰 몫은 ' + biggest + '원'
+        );
+      }
+      var a = rint(2, 5), b = rint(2, 5);
+      var unit = rint(3, 8);
+      var total = (a + b) * unit;
+      var big = Math.max(a, b) * unit;
+      return build(U,
+        '<p>구슬 ' + total + '개를 ' + a + ' : ' + b + '의 비로 나누었습니다. 더 많이 가진 쪽은 몇 개를 받았습니까?</p>',
+        { html: '<b>' + big + '</b>개', val: big },
+        [
+          { html: '<b>' + (Math.min(a, b) * unit) + '</b>개', val: Math.min(a, b) * unit },
+          { html: '<b>' + (total / 2 | 0) + '</b>개', val: Math.floor(total / 2) },
+          { html: '<b>' + (big + unit) + '</b>개', val: big + unit },
+          { html: '<b>' + total + '</b>개', val: total }
+        ],
+        '비의 합을 구해 1개의 크기를 구한 뒤, 큰 쪽의 몫을 계산합니다.',
+        '비의 합 = ' + (a + b) + ', 1개 = ' + total + ' ÷ ' + (a + b) + ' = ' + unit + '개 → ' + Math.max(a, b) + ' × ' + unit + ' = ' + big + '개'
+      );
+    }
+
+    /* ================= 단원 5. 원의 넓이 ================= */
+    function gCircumference(hard) {
+      var U = UNITS[4];
+      var r = rint(2, 12);
+      var d = r * 2;
+      var c = round2(d * PI);
+      return build(U,
+        '<p>지름이 ' + d + ' cm인 원의 원주는 몇 cm입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(c) + '</b> cm', val: c },
+        [
+          { html: '<b>' + num(round2(r * PI)) + '</b> cm', val: round2(r * PI) },
+          { html: '<b>' + num(round2(d * 3.1)) + '</b> cm', val: round2(d * 3.1) },
+          { html: '<b>' + num(round2(r * r * PI)) + '</b> cm', val: round2(r * r * PI) },
+          { html: '<b>' + num(round2(d * 2 * PI)) + '</b> cm', val: round2(d * 2 * PI) }
+        ],
+        '원주 = 지름 × 원주율 입니다.',
+        d + ' × 3.14 = ' + num(c) + ' cm'
+      );
+    }
+
+    function gCircleArea(hard) {
+      var U = UNITS[4];
+      var r = rint(2, 12);
+      var a = round2(r * r * PI);
+      return build(U,
+        '<p>반지름이 ' + r + ' cm인 원의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(a) + '</b> cm²', val: a },
+        [
+          { html: '<b>' + num(round2(r * PI)) + '</b> cm²', val: round2(r * PI) },
+          { html: '<b>' + num(round2(r * 2 * PI)) + '</b> cm²', val: round2(r * 2 * PI) },
+          { html: '<b>' + num(round2(r * r * 3.1)) + '</b> cm²', val: round2(r * r * 3.1) },
+          { html: '<b>' + num(round2(r * r * PI * 2)) + '</b> cm²', val: round2(r * r * PI * 2) }
+        ],
+        '원의 넓이 = 반지름 × 반지름 × 원주율 입니다.',
+        r + ' × ' + r + ' × 3.14 = ' + num(a) + ' cm²'
+      );
+    }
+
+    function gHalfCircle(hard) {
+      var U = UNITS[4];
+      var r = rint(2, 10);
+      var a = round2(r * r * PI / 2);
+      return build(U,
+        '<p>반지름이 ' + r + ' cm인 반원의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(a) + '</b> cm²', val: a },
+        [
+          { html: '<b>' + num(round2(r * r * PI)) + '</b> cm²', val: round2(r * r * PI) },
+          { html: '<b>' + num(round2(r * PI / 2)) + '</b> cm²', val: round2(r * PI / 2) },
+          { html: '<b>' + num(round2(r * r * PI / 4)) + '</b> cm²', val: round2(r * r * PI / 4) },
+          { html: '<b>' + num(round2(r * 2 * PI / 2)) + '</b> cm²', val: round2(r * 2 * PI / 2) }
+        ],
+        '반원의 넓이는 원의 넓이를 2로 나눈 값입니다.',
+        r + ' × ' + r + ' × 3.14 ÷ 2 = ' + num(a) + ' cm²'
+      );
+    }
+
+    function gDonut(hard) {
+      var U = UNITS[4];
+      var R = rint(5, 12);
+      var r = rint(2, R - 1);
+      var a = round2((R * R - r * r) * PI);
+      return build(U,
+        '<p>큰 원의 반지름이 ' + R + ' cm, 작은 원의 반지름이 ' + r + ' cm인 색칠한 부분(도넛 모양)의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(a) + '</b> cm²', val: a },
+        [
+          { html: '<b>' + num(round2((R - r) * (R - r) * PI)) + '</b> cm²', val: round2((R - r) * (R - r) * PI) },
+          { html: '<b>' + num(round2((R * R + r * r) * PI)) + '</b> cm²', val: round2((R * R + r * r) * PI) },
+          { html: '<b>' + num(round2((R * R - r * r) * 3.1)) + '</b> cm²', val: round2((R * R - r * r) * 3.1) },
+          { html: '<b>' + num(round2((R - r) * PI)) + '</b> cm²', val: round2((R - r) * PI) }
+        ],
+        '큰 원의 넓이에서 작은 원의 넓이를 뺍니다.',
+        '(' + R + ' × ' + R + ' − ' + r + ' × ' + r + ') × 3.14 = ' + num(a) + ' cm²'
+      );
+    }
+
+    function gSquareCircle(hard) {
+      var U = UNITS[4];
+      var s = rint(4, 14) * 2; /* 짝수 */
+      var hc = round2(s * s - (s / 2) * (s / 2) * PI);
+      return build(U,
+        '<p>한 변이 ' + s + ' cm인 정사각형 안에 지름이 ' + s + ' cm인 원이 있습니다. 정사각형에서 원을 뺀 색칠한 부분의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(hc) + '</b> cm²', val: hc },
+        [
+          { html: '<b>' + num(round2(s * s - s * s * PI / 4 * 0)) + '</b> cm²', val: round2(s * s) },
+          { html: '<b>' + num(round2((s / 2) * (s / 2) * PI)) + '</b> cm²', val: round2((s / 2) * (s / 2) * PI) },
+          { html: '<b>' + num(round2(s * s - (s / 2) * (s / 2) * 3.1)) + '</b> cm²', val: round2(s * s - (s / 2) * (s / 2) * 3.1) },
+          { html: '<b>' + num(round2(s * 4 - s * PI)) + '</b> cm²', val: round2(s * 4 - s * PI) }
+        ],
+        '정사각형의 넓이에서 원의 넓이를 뺍니다. 원의 반지름은 정사각형 한 변의 절반입니다.',
+        s + ' × ' + s + ' − ' + (s / 2) + ' × ' + (s / 2) + ' × 3.14 = ' + num(hc) + ' cm²'
+      );
+    }
+
+    function gPi31(hard) {
+      var U = UNITS[4];
+      var r = rint(2, 10);
+      var a = round2(r * r * 3.1);
+      return build(U,
+        '<p>원주율을 3.1로 할 때, 반지름이 ' + r + ' cm인 원의 넓이는 몇 cm²입니까?</p>',
+        { html: '<b>' + num(a) + '</b> cm²', val: a },
+        [
+          { html: '<b>' + num(round2(r * r * 3.14)) + '</b> cm²', val: round2(r * r * 3.14) },
+          { html: '<b>' + num(round2(r * 2 * 3.1)) + '</b> cm²', val: round2(r * 2 * 3.1) },
+          { html: '<b>' + num(round2(r * 3.1)) + '</b> cm²', val: round2(r * 3.1) },
+          { html: '<b>' + num(round2(r * r * 3.1 / 2)) + '</b> cm²', val: round2(r * r * 3.1 / 2) }
+        ],
+        '원의 넓이 = 반지름 × 반지름 × 원주율 입니다.',
+        r + ' × ' + r + ' × 3.1 = ' + num(a) + ' cm²'
+      );
+    }
+
+    /* ================= 단원 6. 원기둥, 원뿔, 구 ================= */
+    var SOLID_ITEMS = [
+      {
+        q: '<b>밑면이 2개</b>이고 옆면이 굽은 면인 입체도형은 무엇입니까?',
+        c: '원기둥', w: ['원뿔', '구', '삼각기둥'],
+        h: '위아래로 똑같은 원이 두 개 있습니다.', s: '원기둥은 밑면인 원이 위아래로 2개 있습니다.'
+      },
+      {
+        q: '원뿔을 밑면에 <b>평행한 평면</b>으로 자를 때 생기는 단면의 모양은?',
+        c: '원', w: ['삼각형', '직사각형', '부채꼴'],
+        h: '밑면과 나란히 자르면 밑면과 같은 모양이 됩니다.', s: '밑면에 평행하게 자르면 단면은 원입니다.'
+      },
+      {
+        q: '직사각형을 한 변을 축으로 하여 한 바퀴 돌릴 때 생기는 회전체는?',
+        c: '원기둥', w: ['원뿔', '구', '반구'],
+        h: '직사각형이 돌면 위아래가 평평한 기둥 모양이 됩니다.', s: '직사각형을 한 변을 축으로 돌리면 원기둥이 됩니다.'
+      },
+      {
+        q: '직각삼각형을 한 변(높이)을 축으로 하여 한 바퀴 돌릴 때 생기는 회전체는?',
+        c: '원뿔', w: ['원기둥', '구', '도넛 모양'],
+        h: '한 점에서 모여 뾰족한 모양이 됩니다.', s: '직각삼각형을 한 변을 축으로 돌리면 원뿔이 됩니다.'
+      },
+      {
+        q: '반원을 지름을 축으로 하여 한 바퀴 돌릴 때 생기는 회전체는?',
+        c: '구', w: ['원뿔', '원기둥', '반원기둥'],
+        h: '어느 방향에서 보아도 동그란 모양입니다.', s: '반원을 지름을 축으로 돌리면 구가 됩니다.'
+      },
+      {
+        q: '원뿔의 옆면을 펼쳤을 때 나타나는 모양은?',
+        c: '부채꼴', w: ['직사각형', '삼각형', '원'],
+        h: '한 점을 중심으로 둥글게 펼쳐집니다.', s: '원뿔의 전개도에서 옆면은 부채꼴입니다.'
+      },
+      {
+        q: '원기둥의 옆면을 펼쳤을 때 나타나는 모양은?',
+        c: '직사각형', w: ['부채꼴', '원', '삼각형'],
+        h: '곧게 펼치면 네모 모양이 됩니다.', s: '원기둥의 옆면을 펼치면 직사각형이 됩니다.'
+      },
+      {
+        q: '구를 어떤 평면으로 잘라도 단면의 모양은 항상 무엇입니까?',
+        c: '원', w: ['타원', '삼각형', '직사각형'],
+        h: '어느 방향에서 잘라도 동그란 단면이 나옵니다.', s: '구는 어느 방향으로 잘라도 단면이 원입니다.'
+      },
+      {
+        q: '원뿔의 꼭짓점의 개수는 몇 개입니까?',
+        c: '1개', w: ['0개', '2개', '3개'],
+        h: '뾰족한 한 점만 있습니다.', s: '원뿔의 꼭짓점은 1개입니다.'
+      },
+      {
+        q: '원기둥의 전개도에서 옆면인 직사각형의 <b>가로</b>는 무엇과 같습니까?',
+        c: '밑면인 원의 원주', w: ['밑면인 원의 넓이', '원기둥의 높이', '밑면인 원의 반지름'],
+        h: '옆면을 펼치면 밑면의 둘레가 가로가 됩니다.', s: '직사각형의 가로는 밑면인 원의 원주, 세로는 원기둥의 높이와 같습니다.'
+      }
+    ];
+
+    var SOLID_NUM = [
+      { kind: 'dia', c: '구', w: ['원기둥', '원뿔', '각기둥'] },
+      { kind: 'num', c: '원', w: ['정사각형', '삼각형', '부채꼴'] }
+    ];
+
+    function gSolidConcept(hard) {
+      var U = UNITS[5];
+      var item = SOLID_ITEMS[rint(0, SOLID_ITEMS.length - 1)];
+      var opts = [{ html: item.c, val: 10 }];
+      for (var i = 0; i < item.w.length; i++) opts.push({ html: item.w[i], val: 11 + i });
+      var arr = opts.slice();
+      shuffle(arr);
+      var answer = 0;
+      for (var k = 0; k < arr.length; k++) if (arr[k].val === 10) answer = k;
+      return {
+        unit: U.id, unitName: U.name, unitNo: U.no,
+        q: '<p>' + item.q + '</p>',
+        choices: arr.map(function (o) { return o.html; }),
+        answer: answer, hint: item.h, sol: item.s
+      };
+    }
+
+    function gSolidNumber(hard) {
+      var U = UNITS[5];
+      var kind = rint(1, 3);
+      if (kind === 1) {
+        var r = rint(3, 12);
+        var d = r * 2;
+        return build(U,
+          '<p>반지름이 ' + r + ' cm인 구의 지름은 몇 cm입니까?</p>',
+          { html: '<b>' + d + '</b> cm', val: d },
+          [
+            { html: '<b>' + r + '</b> cm', val: r },
+            { html: '<b>' + round2(r * PI) + '</b> cm', val: round2(r * PI) },
+            { html: '<b>' + (d + 2) + '</b> cm', val: d + 2 },
+            { html: '<b>' + round2(r * r * PI) + '</b> cm', val: round2(r * r * PI) }
+          ],
+          '지름은 반지름의 2배입니다.',
+          r + ' × 2 = ' + d + ' cm'
+        );
+      }
+      if (kind === 2) {
+        var r2 = rint(2, 10);
+        var dia = r2 * 2;
+        var a = round2(r2 * r2 * PI);
+        return build(U,
+          '<p>밑면의 지름이 ' + dia + ' cm인 원뿔이 있습니다. 밑면인 원의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+          { html: '<b>' + num(a) + '</b> cm²', val: a },
+          [
+            { html: '<b>' + num(round2(dia * PI)) + '</b> cm²', val: round2(dia * PI) },
+            { html: '<b>' + num(round2(dia * dia * PI)) + '</b> cm²', val: round2(dia * dia * PI) },
+            { html: '<b>' + num(round2(r2 * PI)) + '</b> cm²', val: round2(r2 * PI) },
+            { html: '<b>' + num(round2(r2 * r2 * 3.1)) + '</b> cm²', val: round2(r2 * r2 * 3.1) }
+          ],
+          '지름의 절반이 반지름입니다. 넓이 = 반지름 × 반지름 × 원주율',
+          '반지름 ' + r2 + ' cm → ' + r2 + ' × ' + r2 + ' × 3.14 = ' + num(a) + ' cm²'
+        );
+      }
+      var h = rint(4, 12), d3 = rint(4, 12);
+      var circ = round2(d3 * PI);
+      return build(U,
+        '<p>밑면의 지름이 ' + d3 + ' cm, 높이가 ' + h + ' cm인 원기둥의 전개도에서 옆면인 직사각형의 가로는 몇 cm입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(circ) + '</b> cm', val: circ },
+        [
+          { html: '<b>' + d3 + '</b> cm', val: d3 },
+          { html: '<b>' + h + '</b> cm', val: h },
+          { html: '<b>' + num(round2(d3 * 2 * PI)) + '</b> cm', val: round2(d3 * 2 * PI) },
+          { html: '<b>' + num(round2((d3 / 2) * PI)) + '</b> cm', val: round2((d3 / 2) * PI) }
+        ],
+        '직사각형의 가로는 밑면의 원주와 같습니다.',
+        d3 + ' × 3.14 = ' + num(circ) + ' cm'
+      );
+    }
+
+    /* ================= 단원별 생성기 목록 ================= */
+    var NORMAL = {
+      frac: [gFracDivNat, gFracDivFrac, gNatDivFrac, gMixedDiv, gFracDivNat, gFracDivFrac],
+      dec: [gDecDivDec, gDecDivDecDecimal, gDecDivDec, gDecWord, gDecDivDecDecimal],
+      space: [gSpaceLayers, gSpaceFloors, gSpaceCube, gSpaceMin, gSpaceConcept],
+      ratio: [gRatioProperty, gRatioSimplest, gProportionBlank, gProportionBlank2, gDistribute],
+      circle: [gCircumference, gCircleArea, gHalfCircle, gDonut, gPi31],
+      solid: [gSolidConcept, gSolidNumber, gSolidConcept, gSolidNumber]
+    };
+
+    var HARD = {
+      frac: [gMixedDiv, gFracWord, gFracWord, gFracDivFrac, gNatDivFrac],
+      dec: [gDecRound, gDecWord, gDecWord, gDecDivDecDecimal],
+      space: [gSpaceMin, gSpaceLayers, gSpaceCube, gSpaceConcept],
+      ratio: [gDistribute, gProportionBlank2, gProportionBlank, gRatioSimplest],
+      circle: [gDonut, gSquareCircle, gHalfCircle, gPi31, gCircleArea],
+      solid: [gSolidNumber, gSolidConcept, gSolidNumber]
+    };
+
+    /* 안전망: 생성 실패 시 사용할 고정 문제 */
+    var FALLBACK = {
+      frac: function () {
+        return build(UNITS[0], '<p>' + frN(3, 4) + ' ÷ 2 의 몫은 얼마입니까?</p>',
+          { html: frN(3, 8), val: 3 / 8 },
+          [{ html: frN(3, 2), val: 1.5 }, { html: frN(2, 3), val: 2 / 3 }, { html: frN(3, 6), val: 0.5 }],
+          '분모에 자연수를 곱합니다.', '3/4 ÷ 2 = 3/8');
+      },
+      dec: function () {
+        return build(UNITS[1], '<p>4.8 ÷ 1.2 의 몫은 얼마입니까?</p>',
+          { html: '<b>4</b>', val: 4 },
+          [{ html: '<b>0.4</b>', val: 0.4 }, { html: '<b>40</b>', val: 40 }, { html: '<b>5</b>', val: 5 }],
+          '소수점을 같은 만큼 옮겨 계산합니다.', '48 ÷ 12 = 4');
+      },
+      space: function () {
+        return build(UNITS[2], '<p>쌓기나무를 1층에 8개, 2층에 5개, 3층에 2개 쌓았습니다. 모두 몇 개입니까?</p>',
+          { html: '<b>15</b>개', val: 15 },
+          [{ html: '<b>8</b>개', val: 8 }, { html: '<b>13</b>개', val: 13 }, { html: '<b>17</b>개', val: 17 }],
+          '층별로 더합니다.', '8 + 5 + 2 = 15개');
+      },
+      ratio: function () {
+        return build(UNITS[3], '<p>구슬 36개를 2 : 1로 나눌 때 더 많이 가진 쪽은 몇 개입니까?</p>',
+          { html: '<b>24</b>개', val: 24 },
+          [{ html: '<b>12</b>개', val: 12 }, { html: '<b>18</b>개', val: 18 }, { html: '<b>30</b>개', val: 30 }],
+          '비의 합으로 나누어 1개의 크기를 구합니다.', '36 ÷ 3 = 12 → 12 × 2 = 24개');
+      },
+      circle: function () {
+        return build(UNITS[4], '<p>반지름이 5 cm인 원의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+          { html: '<b>78.5</b> cm²', val: 78.5 },
+          [{ html: '<b>31.4</b> cm²', val: 31.4 }, { html: '<b>15.7</b> cm²', val: 15.7 }, { html: '<b>157</b> cm²', val: 157 }],
+          '반지름 × 반지름 × 원주율', '5 × 5 × 3.14 = 78.5 cm²');
+      },
+      solid: function () {
+        return build(UNITS[5], '<p>밑면이 2개이고 옆면이 굽은 면인 입체도형은 무엇입니까?</p>',
+          { html: '원기둥', val: 10 },
+          [{ html: '원뿔', val: 11 }, { html: '구', val: 12 }, { html: '삼각기둥', val: 13 }],
+          '위아래로 같은 원이 두 개 있습니다.', '원기둥입니다.');
+      }
+    };
+
+    function make(unitId, hard) {
+      var id = unitId;
+      if (!id || id === 'all') id = UNITS[rint(0, UNITS.length - 1)].id;
+      var list = (hard ? HARD[id] : NORMAL[id]) || NORMAL[id];
+      for (var attempt = 0; attempt < 16; attempt++) {
+        var gen = list[rint(0, list.length - 1)];
+        var p = null;
+        try { p = gen(hard); } catch (e) { p = null; }
+        if (p && p.choices && p.choices.length === 4 && p.answer >= 0) return p;
+      }
+      return FALLBACK[id] ? FALLBACK[id]() : FALLBACK.frac();
+    }
+
+    function unitById(id) {
+      for (var i = 0; i < UNITS.length; i++) if (UNITS[i].id === id) return UNITS[i];
+      return null;
+    }
+
+    return {
+      units: UNITS,
+      make: make,
+      unitById: unitById
+    };
+  })();
   /* ---------------------------------------------------------------- UI 헬퍼 */
   var bannerT = 0, toastT = 0;
 
@@ -2575,6 +3505,7 @@
 
   /* ---------------------------------------------------------------- 메뉴 */
   var menuSel = 'vanguard';
+  var menuUnit = 'frac';
 
   function renderMenu() {
     var list = $('class-list');
@@ -2612,6 +3543,7 @@
       '<br><em>패시브 · ' + c2.passiveName + '</em> : ' + c2.passiveDesc + '</div>';
 
     renderShop();
+    renderUnits();
     renderRecords();
 
     $('btn-mute').textContent = Audio.isOn() ? '🔊' : '🔇';
@@ -2672,6 +3604,42 @@
     $('records').innerHTML = html;
   }
 
+  function renderUnits() {
+    var box = $('unit-list');
+    var html = '';
+    var i, u;
+    for (i = 0; i < MATHBANK.units.length; i++) {
+      u = MATHBANK.units[i];
+      html += '<button class="unit-chip' + (menuUnit === u.id ? ' sel' : '') + '" data-unit="' + u.id + '">' +
+        '<div class="ui">' + u.icon + '</div>' +
+        '<div class="un">' + u.no + '. ' + u.name + '</div>' +
+        '<div class="us">' + u.sub + '</div>' +
+        '</button>';
+    }
+    html += '<button class="unit-chip' + (menuUnit === 'all' ? ' sel' : '') + '" data-unit="all">' +
+      '<div class="ui">🎲</div><div class="un">전체 단원 랜덤</div>' +
+      '<div class="us">혼합 던전 · 6개 단원이 섞여 나옵니다</div></button>';
+    box.innerHTML = html;
+
+    var chips = box.querySelectorAll('.unit-chip');
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].addEventListener('click', function () {
+        menuUnit = this.getAttribute('data-unit');
+        Audio.click();
+        renderUnits();
+      });
+    }
+
+    var desc;
+    if (menuUnit === 'all') {
+      desc = '여섯 단원이 무작위로 섞여 나옵니다. 레벨업·보스·제단에서 이 문제를 풀어 보상을 얻습니다.';
+    } else {
+      var sel = MATHBANK.unitById(menuUnit);
+      desc = sel.no + '단원 <b>' + sel.name + '</b> — ' + sel.sub + ' 문제가 나옵니다.';
+    }
+    $('unit-desc').innerHTML = desc;
+  }
+
   /* ---------------------------------------------------------------- 런 시작/종료 */
   function resetGame() {
     G.t = 0;
@@ -2679,7 +3647,7 @@
     G.gold = 0;
     G.level = 1;
     G.xp = 0;
-    G.xpNext = 10;
+    G.xpNext = 5;
     G.wave = 1;
     G.nextWave = 30;
     G.nextElite = 40;
@@ -2710,10 +3678,14 @@
     G.cam.y = 0;
     G.cam.shake = 0;
     G.rerolls = 3 + metaBonus().reroll;
+    G.rarityCap = null;
+    G.quiz = { total: 0, first: 0, correct: 0, byUnit: {} };
   }
 
   function startRun(classId) {
     G.cls = classById(classId);
+    G.unitId = menuUnit;
+    G.unit = MATHBANK.unitById(menuUnit);
     resetGame();
     G.player = makePlayer(G.cls);
     G.player.x = 0;
@@ -2785,7 +3757,8 @@
       '<div class="rs">' + (victory ? '성문 너머의 어둠을 밝혔다 · 최종 보스 격파' : '어둠이 너를 삼켰다. 골드는 남는다.') + '</div>' +
       '</div>' +
       '<div class="gold-earned">◈ ' + fmt(earned) + (bonus ? ' <small>승리 보너스 +' + bonus + ' 포함</small>' : '') + '</div>' +
-      statHtml + loadout +
+      '<p class="result-unit">던전 · ' + (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + '</p>' +
+      statHtml + quizStatsHTML() + loadout +
       '<div class="modal-foot">' +
       '<button class="btn primary" id="btn-again">다시 도전</button>' +
       '<button class="btn" id="btn-shop">강화 상점</button>' +
@@ -2813,7 +3786,9 @@
   }
 
   /* ---------------------------------------------------------------- 레벨업 */
-  function rarityRoll(luck) {
+  var RARITY_ORDER = ['common', 'rare', 'epic', 'legend'];
+
+  function rarityRoll(luck, cap) {
     var w = {
       common: Math.max(6, 50 - luck * 0.55),
       rare: 30 + luck * 0.1,
@@ -2822,12 +3797,23 @@
     };
     var total = w.common + w.rare + w.epic + w.legend;
     var r = Math.random() * total;
-    if (r < w.common) return RARITIES.common;
-    r -= w.common;
-    if (r < w.rare) return RARITIES.rare;
-    r -= w.rare;
-    if (r < w.epic) return RARITIES.epic;
-    return RARITIES.legend;
+    var out;
+    if (r < w.common) out = RARITIES.common;
+    else {
+      r -= w.common;
+      if (r < w.rare) out = RARITIES.rare;
+      else {
+        r -= w.rare;
+        if (r < w.epic) out = RARITIES.epic;
+        else out = RARITIES.legend;
+      }
+    }
+    if (cap) {
+      var ci = RARITY_ORDER.indexOf(cap);
+      var oi = RARITY_ORDER.indexOf(out.key);
+      if (ci >= 0 && oi > ci) out = RARITIES[RARITY_ORDER[ci]];
+    }
+    return out;
   }
 
   function weaponPowerBonus(rarity) {
@@ -2880,7 +3866,7 @@
 
   function makeOffer(entry) {
     var p = G.player;
-    var rarity = rarityRoll(p.s.luck);
+    var rarity = rarityRoll(p.s.luck, G.rarityCap);
     var o = { kind: entry.kind, rarity: rarity };
     var d, w, r, sc;
 
@@ -2979,6 +3965,7 @@
     G.state = 'levelup';
     Audio.levelup();
     currentOffers = rollOffers();
+    G.rarityCap = null;
     renderLevelUp();
   }
 
@@ -3057,6 +4044,185 @@
       G.state = 'play';
       lastTs = 0;
     }
+  }
+
+  /* ---------------------------------------------------------------- 지혜의 시험 (6학년 2학기) */
+  var quizState = null;
+
+  function openQuiz(opts) {
+    if (G.state !== 'play') return;
+    var prob = MATHBANK.make(G.unitId, !!opts.hard);
+    quizState = {
+      prob: prob, hard: !!opts.hard, reason: opts.reason,
+      onDone: opts.onDone, title: opts.title || '지혜의 시험',
+      sub: opts.sub || '', attempts: 0, locked: false, firstTry: false, outcome: false
+    };
+    G.state = 'quiz';
+    Audio.click();
+    renderQuiz();
+  }
+
+  function renderQuiz() {
+    var q = quizState;
+    var html = '<div class="modal-head quiz-head">' +
+      '<div class="quiz-unit">6학년 2학기 · ' + q.prob.unitNo + '. ' + q.prob.unitName + '</div>' +
+      '<h2>' + q.title + '</h2>' +
+      '<p>' + q.sub + '</p></div>' +
+      '<div class="quiz-q">' + q.prob.q + '</div>' +
+      '<div class="quiz-choices">';
+    for (var i = 0; i < q.prob.choices.length; i++) {
+      html += '<button class="qchoice" data-i="' + i + '"><span class="qnum">' + (i + 1) + '</span><span class="qtext">' + q.prob.choices[i] + '</span></button>';
+    }
+    html += '</div><div class="quiz-feedback" id="quiz-feedback"></div>' +
+      '<div class="modal-foot" id="quiz-foot"><span class="quiz-note">첫 시도에 맞히면 정답 보너스</span></div>';
+    openModal(html, 'quiz');
+    var btns = $('modal').querySelectorAll('.qchoice');
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].addEventListener('click', function () {
+        answerQuiz(parseInt(this.getAttribute('data-i'), 10));
+      });
+    }
+  }
+
+  function recordQuiz(prob, firstTry, solved) {
+    var s = G.quiz;
+    if (!s) return;
+    s.total++;
+    if (firstTry) s.first++;
+    if (solved) s.correct++;
+    var u = s.byUnit[prob.unit];
+    if (!u) u = s.byUnit[prob.unit] = { total: 0, first: 0, correct: 0, name: prob.unitName, no: prob.unitNo };
+    u.total++;
+    if (firstTry) u.first++;
+    if (solved) u.correct++;
+  }
+
+  function answerQuiz(idx) {
+    var q = quizState;
+    if (!q || q.locked) return;
+    var btns = $('modal').querySelectorAll('.qchoice');
+    var fb = $('quiz-feedback');
+    var ok = idx === q.prob.answer;
+    var i;
+
+    if (ok) {
+      q.locked = true;
+      q.firstTry = q.attempts === 0;
+      q.outcome = true;
+      recordQuiz(q.prob, q.firstTry, true);
+      for (i = 0; i < btns.length; i++) {
+        btns[i].disabled = true;
+        if (i === q.prob.answer) btns[i].classList.add('correct');
+      }
+      Audio.levelup();
+      fb.innerHTML = '<span class="ok">정답!</span> ' +
+        (q.firstTry ? '첫 시도 성공 — 정답 보너스가 적용됩니다.' : '정답입니다. 보상이 열립니다.') +
+        '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
+      showQuizContinue('계속');
+    } else {
+      q.attempts++;
+      btns[idx].classList.add('wrong');
+      btns[idx].disabled = true;
+      Audio.deny();
+      if (q.attempts >= 2) {
+        q.locked = true;
+        q.outcome = false;
+        recordQuiz(q.prob, false, false);
+        for (i = 0; i < btns.length; i++) {
+          btns[i].disabled = true;
+          if (i === q.prob.answer) btns[i].classList.add('correct');
+        }
+        fb.innerHTML = '<span class="no">두 번 모두 아쉬웠습니다.</span> 정답은 ' + q.prob.choices[q.prob.answer] + ' 입니다.' +
+          '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
+        showQuizContinue('계속 (보상 축소)');
+      } else {
+        fb.innerHTML = '<span class="no">다시 한 번!</span> 한 번 더 도전할 수 있습니다.' +
+          '<div class="hintbox"><b>힌트</b> · ' + q.prob.hint + '</div>';
+      }
+    }
+  }
+
+  function showQuizContinue(label) {
+    var foot = $('quiz-foot');
+    foot.innerHTML = '<button class="btn primary" id="quiz-next">' + label + '</button>';
+    $('quiz-next').addEventListener('click', finishQuiz);
+  }
+
+  function finishQuiz() {
+    var q = quizState;
+    if (!q) return;
+    var cb = q.onDone;
+    var ok = q.outcome;
+    quizState = null;
+    closeModal();
+    G.state = 'play';
+    if (cb) cb(ok, q);
+  }
+
+  function openQuizForLevel() {
+    openQuiz({
+      hard: G.level >= 9,
+      reason: 'levelup',
+      title: '지혜의 시험',
+      sub: '문제를 풀면 카드가 열립니다 · Lv.' + G.level,
+      onDone: function (ok, q) {
+        var bonus = 0;
+        if (ok && q.firstTry) {
+          bonus = 18 + G.level * 3;
+          G.gold += bonus;
+          healPlayer(G.player.s.maxHp * 0.08, true);
+          G.rarityCap = null;
+          toast('정답 보너스 +' + bonus + ' 골드 · 체력 회복');
+        } else if (ok) {
+          bonus = 8;
+          G.gold += bonus;
+          G.rarityCap = 'rare';
+          toast('정답! +' + bonus + ' 골드');
+        } else {
+          G.rarityCap = 'common';
+          toast('카드는 열리지만 등급이 제한됩니다');
+        }
+        openLevelUp();
+      }
+    });
+  }
+
+  function openQuizForBoss(b) {
+    openQuiz({
+      hard: true,
+      reason: 'boss',
+      title: '방어막 해제',
+      sub: b.name + '의 약점을 파악하라 · 정답이면 큰 피해',
+      onDone: function (ok) {
+        if (!b || b.dead) return;
+        b.shield = false;
+        banner(ok ? '방어막 파괴! 결정적 피해' : '방어막 파괴');
+        shake(9);
+        Audio.bossDie();
+        damageEnemy(b, b.maxHp * (ok ? 0.11 : 0.05), false, { color: '#ffd166' });
+        addParticles(b.x, b.y, 26, '#ffd166', 220, 3.4);
+      }
+    });
+  }
+
+  function quizStatsHTML() {
+    var s = G.quiz;
+    var html = '<div class="qstat"><h3>6학년 2학기 문제 기록</h3>';
+    if (!s || s.total === 0) {
+      html += '<div class="qrow"><span class="qn">아직 푼 문제가 없습니다</span></div></div>';
+      return html;
+    }
+    var rate = Math.round((s.first / s.total) * 100);
+    html += '<div class="qrow"><span class="qn">첫 시도 정답률</span><span class="bar2"><i style="width:' + rate + '%"></i></span><span class="qv">' + rate + '% (' + s.total + '문제)</span></div>';
+    for (var i = 0; i < MATHBANK.units.length; i++) {
+      var u = MATHBANK.units[i];
+      var b = s.byUnit[u.id];
+      if (!b) continue;
+      var r2 = Math.round((b.first / b.total) * 100);
+      html += '<div class="qrow"><span class="qn">' + u.no + '. ' + u.name + '</span><span class="bar2"><i style="width:' + r2 + '%"></i></span><span class="qv">' + r2 + '% (' + b.total + ')</span></div>';
+    }
+    html += '</div>';
+    return html;
   }
 
   /* ---------------------------------------------------------------- 보물상자 */
@@ -3219,15 +4385,17 @@
 
     if (b.type === 'bless') {
       html = '<div class="modal-head"><div class="shrine-icon">🕯️</div><h2>축복의 제단</h2>' +
-        '<p>빛나는 제단이 세 갈래 은총을 내민다</p></div><div class="shrine-choices">' +
+        '<p>빛나는 제단이 네 갈래 은총을 내민다</p></div><div class="shrine-choices">' +
         '<button class="choice" data-c="heal"><div class="ct">❤ 생명의 은총</div><div class="cd"><span class="gain">최대 체력의 45% 회복</span> · 즉시 적용</div></button>' +
         '<button class="choice" data-c="atk"><div class="ct">⚔ 힘의 은총</div><div class="cd"><span class="gain">공격력 +9%</span> (이번 런 영구)</div></button>' +
         '<button class="choice" data-c="gold"><div class="ct">◈ 탐욕의 은총</div><div class="cd"><span class="gain">골드 +90</span> 즉시 획득</div></button>' +
+        '<button class="choice" data-c="wisdom"><div class="ct">🧠 현자의 시험</div><div class="cd">6학년 2학기 문제 · <span class="gain">정답이면 골드 +150과 강화 2회</span></div></button>' +
         '</div>';
     } else if (b.type === 'gamble') {
       html = '<div class="modal-head"><div class="shrine-icon">🎲</div><h2>도박의 제단</h2>' +
         '<p>무언가를 걸어야 무언가를 얻는다</p></div><div class="shrine-choices">' +
         '<button class="choice" data-c="bet"><div class="ct">🎲 운명을 건다</div><div class="cd"><span class="gain">55% · 골드 +180, 무작위 강화 1회</span><br><span class="risk">45% · 최대 체력의 35% 손실</span></div></button>' +
+        '<button class="choice" data-c="gamblequiz"><div class="ct">🧠 지혜의 도박</div><div class="cd"><span class="gain">정답 · 골드 +250과 강화 1회</span><br><span class="risk">오답 · 최대 체력의 20% 손실</span></div></button>' +
         '<button class="choice" data-c="leave"><div class="ct">조용히 물러난다</div><div class="cd">아무 일도 일어나지 않는다</div></button>' +
         '</div>';
     } else if (b.type === 'rush') {
@@ -3286,6 +4454,51 @@
         Audio.hurt();
         shake(6);
       }
+    } else if (action === 'wisdom') {
+      openQuiz({
+        hard: true, reason: 'shrine', title: '현자의 시험',
+        sub: '정답이면 골드와 강화를 받습니다',
+        onDone: function (ok) {
+          if (ok) {
+            G.gold += 150;
+            var r1 = rollReward();
+            var s1 = r1.apply();
+            var r2 = rollReward();
+            var s2 = r2.apply();
+            recalc(G.player);
+            renderSlots();
+            syncHUD(1);
+            Audio.chest();
+            banner('현자의 축복!');
+            toast('골드 +150 · ' + s1 + ' · ' + s2);
+          } else {
+            G.gold += 30;
+            toast('아쉽습니다. 위로의 골드 +30');
+          }
+        }
+      });
+    } else if (action === 'gamblequiz') {
+      openQuiz({
+        hard: true, reason: 'shrine', title: '지혜의 도박',
+        sub: '정답이면 큰 보상, 오답이면 체력 손실',
+        onDone: function (ok) {
+          if (ok) {
+            G.gold += 250;
+            var rr = rollReward();
+            var s3 = rr.apply();
+            recalc(G.player);
+            renderSlots();
+            syncHUD(1);
+            Audio.chest();
+            toast('지혜가 통했다! 골드 +250 · ' + s3);
+          } else {
+            var loss = G.player.hp * 0.2;
+            G.player.hp = Math.max(1, G.player.hp - loss);
+            shake(6);
+            toast('체력 -' + Math.round(loss));
+          }
+        }
+      });
     } else if (action === 'rush') {
       banner('웨이브 러시!');
       Audio.bossWarn();
@@ -3336,8 +4549,9 @@
           '</span><span class="lv">Lv.' + r.lv + '</span></div>';
       }).join('') : '<div class="lo-row" style="color:#8e93a8">아직 없음</div>') + '</div></div>';
 
-    openModal('<div class="modal-head"><h2>일시정지</h2><p>' + fmtTime(G.t) + ' / 10:00 · ' + G.cls.name + '</p></div>' +
-      stats + loadout +
+    var unitName = G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤';
+    openModal('<div class="modal-head"><h2>일시정지</h2><p>' + fmtTime(G.t) + ' / 10:00 · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
+      stats + loadout + quizStatsHTML() +
       '<div class="modal-foot">' +
       '<button class="btn primary" id="btn-resume">계속하기</button>' +
       '<button class="btn" id="btn-abandon">포기하고 나가기</button>' +
@@ -3408,14 +4622,14 @@
     var remain = Math.max(0, G.duration - G.t);
     $('timer').textContent = G.t >= G.duration && G.boss ? 'BOSS' : fmtTime(remain);
     $('timer').classList.toggle('danger', remain < 60 || !!G.boss);
-    $('wave-label').textContent = G.wave + ' 웨이브';
+    $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브';
 
     $('kill-label').textContent = '☠ ' + fmt(G.kills);
     $('gold-label').textContent = '◈ ' + fmt(G.gold);
 
     if (G.boss && !G.boss.dead) {
       $('boss-wrap').classList.remove('hidden');
-      $('boss-name').textContent = G.boss.name;
+      $('boss-name').textContent = G.boss.name + (G.boss.shield ? ' · 🛡 방어막' : '');
       $('boss-fill').style.width = clamp(G.boss.hp / G.boss.maxHp, 0, 1) * 100 + '%';
     } else {
       $('boss-wrap').classList.add('hidden');
@@ -3484,8 +4698,8 @@
       G.finalSpawned = true;
     }
 
-    if (G.pendingLevel > 0) {
-      openLevelUp();
+    if (G.pendingLevel > 0 && G.state === 'play') {
+      openQuizForLevel();
     }
   }
 
@@ -3531,6 +4745,12 @@
       if (e.key === 'Enter') { startRun(G.cls ? G.cls.id : menuSel); }
     } else if (G.state === 'menu') {
       if (e.key === 'Enter') { startRun(menuSel); }
+    } else if (G.state === 'quiz') {
+      if (/^[1-4]$/.test(e.key)) {
+        var btns = $('modal') ? $('modal').querySelectorAll('.qchoice') : [];
+        var n = parseInt(e.key, 10) - 1;
+        if (btns[n] && !btns[n].disabled) btns[n].click();
+      }
     } else if (G.state === 'chest') {
       if (e.key === 'Enter') {
         var ok = $('btn-chest-ok');
@@ -3574,8 +4794,9 @@
     save: save,
     classes: CLASSES,
     weapons: WEAPONS,
+    math: MATHBANK,
     start: startRun,
-    version: '1.0.0'
+    version: '1.1.0'
   };
 
   init();
