@@ -357,19 +357,19 @@ canvas#game {
 
 .menu-inner {
   position: relative;
-  width: min(1080px, 100%);
+  width: min(1120px, 100%);
   min-height: 100%;
   justify-content: center;
   margin: 0 auto;
-  padding: clamp(22px, 5vh, 54px) clamp(14px, 3vw, 28px) 34px;
+  padding: clamp(14px, 2.6vh, 26px) clamp(12px, 2.4vw, 22px) 22px;
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 2.4vh, 26px);
+  gap: clamp(10px, 1.5vh, 15px);
 }
 
 .brand { text-align: center; }
 .brand-mark {
-  font-size: 22px;
+  font-size: 17px;
   color: var(--gold);
   text-shadow: 0 0 20px rgba(232, 194, 104, 0.8);
   animation: markSpin 9s linear infinite;
@@ -377,7 +377,7 @@ canvas#game {
 }
 @keyframes markSpin { to { transform: rotate(360deg); } }
 .brand-title {
-  font-size: clamp(30px, 6.2vw, 54px);
+  font-size: clamp(26px, 4.6vw, 44px);
   font-weight: 900;
   letter-spacing: 0.14em;
   line-height: 1.16;
@@ -389,14 +389,14 @@ canvas#game {
   margin-top: 2px;
 }
 .brand-sub {
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: clamp(9.5px, 1.5vw, 11.5px);
   letter-spacing: 0.34em;
   color: rgba(232, 194, 104, 0.72);
   text-transform: uppercase;
 }
 .brand-line {
-  margin-top: 10px;
+  margin-top: 6px;
   font-size: clamp(12px, 1.8vw, 13.5px);
   color: var(--muted);
   letter-spacing: 0.02em;
@@ -413,7 +413,7 @@ canvas#game {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: clamp(13px, 1.8vw, 18px);
+  padding: clamp(11px, 1.4vw, 15px);
   backdrop-filter: blur(14px);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.045);
   position: relative;
@@ -472,7 +472,7 @@ canvas#game {
 .class-card {
   position: relative;
   text-align: left;
-  padding: 11px 12px;
+  padding: 9px 11px;
   border-radius: 11px;
   border: 1px solid var(--line);
   background: linear-gradient(160deg, rgba(28, 29, 46, 0.7), rgba(12, 12, 20, 0.85));
@@ -488,16 +488,16 @@ canvas#game {
   background: linear-gradient(160deg, rgba(64, 50, 22, 0.55), rgba(16, 15, 22, 0.92));
   box-shadow: 0 0 0 1px rgba(232, 194, 104, 0.35), 0 12px 30px rgba(0, 0, 0, 0.5), inset 0 0 26px rgba(232, 194, 104, 0.09);
 }
-.class-card .ci { font-size: 19px; line-height: 1; }
+.class-card .ci { font-size: 17px; line-height: 1; }
 .class-card .cn {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   margin-top: 6px;
   letter-spacing: 0.02em;
 }
 .class-card .cr { font-size: 10.5px; color: var(--muted); margin-top: 2px; letter-spacing: 0.04em; }
 .class-card .cp {
-  font-size: 10.5px;
+  font-size: 10px;
   color: rgba(232, 194, 104, 0.9);
   margin-top: 7px;
   line-height: 1.35;
@@ -512,8 +512,8 @@ canvas#game {
 }
 
 .class-detail {
-  margin-top: 10px;
-  padding: 11px 12px;
+  margin-top: 8px;
+  padding: 9px 11px;
   border-radius: 11px;
   background: rgba(7, 7, 13, 0.62);
   border: 1px solid var(--line);
@@ -536,15 +536,15 @@ canvas#game {
 .detail-line em { font-style: normal; color: var(--gold); font-weight: 700; }
 
 /* 상점 */
-.shop-list { display: flex; flex-direction: column; gap: 6px; max-height: min(46vh, 360px); overflow-y: auto; padding-right: 3px; }
+.shop-list { display: flex; flex-direction: column; gap: 5px; max-height: min(40vh, 300px); overflow-y: auto; padding-right: 3px; }
 .shop-list::-webkit-scrollbar { width: 5px; }
 .shop-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 3px; }
 .shop-row {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 4px 10px;
+  gap: 3px 9px;
   align-items: center;
-  padding: 8px 10px;
+  padding: 6px 9px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.022);
   border: 1px solid transparent;
@@ -586,14 +586,14 @@ canvas#game {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   padding-top: 4px;
 }
 .records {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
@@ -606,7 +606,7 @@ canvas#game {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 46px;
+  padding: 12px 40px;
   border: 1px solid rgba(232, 194, 104, 0.5);
   border-radius: 12px;
   background: linear-gradient(180deg, rgba(232, 194, 104, 0.24), rgba(130, 96, 22, 0.2));
@@ -978,13 +978,13 @@ kbd {
 .unit-panel { grid-column: 1 / -1; }
 .unit-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(154px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
 }
 .unit-chip {
   position: relative;
   text-align: left;
-  padding: 10px 11px;
+  padding: 7px 9px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: linear-gradient(160deg, rgba(26, 27, 42, 0.72), rgba(11, 11, 18, 0.88));
@@ -999,11 +999,11 @@ kbd {
   background: linear-gradient(160deg, rgba(64, 50, 22, 0.5), rgba(16, 15, 22, 0.94));
   box-shadow: 0 0 0 1px rgba(232, 194, 104, 0.3), inset 0 0 22px rgba(232, 194, 104, 0.08);
 }
-.unit-chip .ui { font-size: 15px; line-height: 1; }
-.unit-chip .un { font-size: 12px; font-weight: 800; margin-top: 4px; letter-spacing: 0.01em; }
-.unit-chip .us { font-size: 9.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.unit-chip .ui { font-size: 13px; line-height: 1; }
+.unit-chip .un { font-size: 11.5px; font-weight: 800; margin-top: 3px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unit-chip .us { font-size: 9px; color: var(--muted); margin-top: 2px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unit-desc {
-  margin-top: 9px;
+  margin-top: 7px;
   font-size: 11px;
   color: var(--muted);
   line-height: 1.55;
