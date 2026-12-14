@@ -4,6 +4,54 @@
 HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 빌드 과정도, 외부 라이브러리도 없습니다.
 
 **플레이:** https://myproject-jiwon.github.io/site/
+**선생님 관리실:** https://myproject-jiwon.github.io/site/admin.html
+
+---
+
+## 이름 · 반 코드
+
+메인 화면 위쪽에 **이름**과 **반 코드(선택)** 칸이 있습니다. 이름은 `localStorage`에 저장되어 다음에 열 때 그대로 채워집니다. 반 코드는 `6-2`, `A반`처럼 자유롭게 적으면 되고, 관리실의 **반 필터**와 CSV에 그대로 쓰입니다.
+
+게임 시작 시 이름이 비어 있으면 시작하지 않고 이름 칸으로 안내합니다. 입력한 이름은 게임 화면 왼쪽 위, 일시정지·결과 화면에 표시됩니다.
+
+오른쪽 **🛡️ 선생님 관리** 링크로 관리실을 새 탭에서 엽니다.
+
+## 선생님 관리실 (admin.html)
+
+| 영역 | 보이는 것 |
+| --- | --- |
+| 지표 | 지금 플레이 중 · 접속 중 · 등록된 학생 · 첫 시도 정답률 · 푼 문제 |
+| 실시간 접속 | 게임을 열어 둔 학생 카드 (이름, 반, 단원, 레벨, 생존 시간, 마지막 하트비트) |
+| 최근 활동 | 런 시작·종료와 오답 기록 |
+| 단원별 취약점 | 6개 단원 평균 첫 시도 정답률 막대 (낮은 단원부터) |
+| 학생별 정답률 | 이름 · 반 · 단원 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 |
+
+반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
+
+## 실시간 동기화 (Turso)
+
+서버 없이 브라우저에서 바로 쓰는 **Turso/libSQL HTTP pipeline API**만 사용합니다. SDK도 빌드도 없습니다.
+
+- 게임은 **8초마다** 현재 상태(하트비트)를, 문제를 풀 때마다 누적 정답 기록을, 런이 끝날 때 결과를 올립니다.
+- 관리실은 **4초마다** 읽어서 그립니다. 하트비트가 20초 넘게 끊긴 학생은 접속 목록에서 빠집니다.
+- 서버에 닿지 않으면 `localStorage` + `BroadcastChannel`로 자동 대체합니다. 이때 관리실은 **로컬 테스트 모드** 배지를 답니다(같은 브라우저의 게임 탭과 관리실 탭이 실시간으로 연결됩니다).
+- 주소와 토큰은 `admin.html`의 **서버 설정**에서 바꿀 수 있고, 브라우저별 `localStorage`에 저장됩니다. 기본값은 `sync.js` 상단에 있습니다.
+
+### 테이블
+
+```sql
+players   id, name, class_code, class_name, unit, unit_name, level, survival_time,
+          kills, score, questions_solved, first_try_correct, total_correct,
+          unit_stats(JSON), last_heartbeat, status, best_score, best_time,
+          best_level, best_kills, runs, first_seen
+quiz_logs player_id, name, class_code, unit, question, chosen_answer,
+          correct_answer, is_first_try, created_at
+events    name, class_code, event_type(run_start|run_end|reset), details, created_at
+```
+
+테이블이 없으면 게임·관리실이 처음 열릴 때 `CREATE TABLE IF NOT EXISTS`로 만들고, 이미 있는 `players`에 빠진 열은 `ALTER TABLE`로 덧붙입니다.
+
+> ⚠️ 토큰은 정적 파일(`sync.js`)에 들어 있어 사이트를 여는 사람이면 누구나 볼 수 있습니다. 학급 밖에 주소를 공개하지 말고, 공개 범위가 넓어지면 Turso에서 토큰을 새로 발급해 `sync.js`와 관리실 설정을 함께 바꾸세요.
 
 ---
 
@@ -75,9 +123,11 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 ## 파일
 
 ```
-index.html   화면 구조 (메뉴 · 던전 선택 · HUD · 모달)
-styles.css   다크 판타지 UI 스타일
-game.js      게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성)
+index.html   화면 구조 (이름·반 코드 · 클래스 · 던전 선택 · HUD · 모달)
+admin.html   선생님 관리실 (실시간 접속 · 정답률 · CSV · 초기화)
+styles.css   다크 판타지 UI 스타일 (게임 + 관리실)
+game.js      게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성 · 동기화)
+sync.js      Turso HTTP 동기화 클라이언트 (게임·관리실 공용)
 .nojekyll    GitHub Pages에서 Jekyll 처리 생략
 ```
 

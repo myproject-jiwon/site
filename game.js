@@ -145,6 +145,265 @@
 
   loadSave();
 
+  /* ---------------------------------------------------------------- 플레이어 · 서버 동기화 */
+  var SYNC = window.ArcanaSync || null;
+  var PROFILE_KEY = 'arcanagate_profile_v1';
+  var STATS_KEY = 'arcanagate_stats_v1';
+  var HEARTBEAT_MS = 8000;
+
+  var profile = { name: '', group: '' };
+  var progress = {
+    total: 0, first: 0, correct: 0, byUnit: {},
+    bestScore: 0, bestTime: 0, bestLevel: 1, bestKills: 0, runs: 0, lastScore: 0, firstSeen: 0
+  };
+  var syncBadge = '';
+  var publishTimer = null;
+  var flashTimer = null;
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function plainText(html) {
+    return String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function loadProfile() {
+    try {
+      var o = JSON.parse(window.localStorage.getItem(PROFILE_KEY) || '{}');
+      if (o && typeof o === 'object') {
+        profile.name = String(o.name || '').slice(0, 12);
+        profile.group = String(o.group || '').slice(0, 10);
+      }
+    } catch (err) { }
+  }
+
+  function saveProfile() {
+    try { window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (err) { }
+  }
+
+  function loadProgress() {
+    try {
+      var o = JSON.parse(window.localStorage.getItem(STATS_KEY) || '{}');
+      if (!o || typeof o !== 'object') return;
+      progress.total = Math.max(0, Math.floor(Number(o.total) || 0));
+      progress.first = Math.max(0, Math.floor(Number(o.first) || 0));
+      progress.correct = Math.max(0, Math.floor(Number(o.correct) || 0));
+      progress.bestScore = Math.max(0, Math.floor(Number(o.bestScore) || 0));
+      progress.bestTime = Math.max(0, Math.floor(Number(o.bestTime) || 0));
+      progress.bestLevel = Math.max(1, Math.floor(Number(o.bestLevel) || 1));
+      progress.bestKills = Math.max(0, Math.floor(Number(o.bestKills) || 0));
+      progress.runs = Math.max(0, Math.floor(Number(o.runs) || 0));
+      progress.lastScore = Math.max(0, Math.floor(Number(o.lastScore) || 0));
+      progress.firstSeen = Math.max(0, Math.floor(Number(o.firstSeen) || 0));
+      if (o.byUnit && typeof o.byUnit === 'object') {
+        for (var k in o.byUnit) {
+          if (!Object.prototype.hasOwnProperty.call(o.byUnit, k)) continue;
+          var u = o.byUnit[k];
+          if (!u || typeof u !== 'object') continue;
+          progress.byUnit[k] = {
+            total: Math.max(0, Math.floor(Number(u.total) || 0)),
+            first: Math.max(0, Math.floor(Number(u.first) || 0)),
+            correct: Math.max(0, Math.floor(Number(u.correct) || 0))
+          };
+        }
+      }
+    } catch (err) { }
+  }
+
+  function saveProgress() {
+    try { window.localStorage.setItem(STATS_KEY, JSON.stringify(progress)); } catch (err) { }
+  }
+
+  function noteQuiz(unitId, firstTry, solved) {
+    if (!unitId) unitId = 'all';
+    progress.total++;
+    if (firstTry) progress.first++;
+    if (solved) progress.correct++;
+    var u = progress.byUnit[unitId];
+    if (!u) u = progress.byUnit[unitId] = { total: 0, first: 0, correct: 0 };
+    u.total++;
+    if (firstTry) u.first++;
+    if (solved) u.correct++;
+    if (!progress.firstSeen) progress.firstSeen = Date.now();
+    saveProgress();
+    schedulePublish(1500);
+  }
+
+  function currentUnitInfo() {
+    if (menuUnit === 'all' || !menuUnit) return { id: 'all', name: '전체 단원 랜덤' };
+    var u = MATHBANK.unitById(menuUnit);
+    return u ? { id: u.id, name: u.no + '. ' + u.name } : { id: menuUnit, name: '' };
+  }
+
+  function runScoreOf(survived) {
+    return Math.round(survived * 8 + G.kills * 4 + G.level * 60 + G.gold * 0.5);
+  }
+
+  function isLiveState(st) {
+    return st === 'play' || st === 'quiz' || st === 'levelup' || st === 'chest' || st === 'shrine' || st === 'pause';
+  }
+
+  function currentRecord() {
+    var unit = currentUnitInfo();
+    var live = isLiveState(G.state);
+    var survived = (live || G.state === 'result') ? Math.min(G.t, G.duration) : 0;
+    return {
+      id: SYNC ? SYNC.pid() : 'local',
+      name: profile.name || '이름 없음',
+      classCode: profile.group || '',
+      className: G.cls ? G.cls.name : '',
+      unit: unit.id,
+      unitName: unit.name,
+      status: live ? 'playing' : (G.state === 'result' ? 'ended' : 'menu'),
+      level: G.player ? G.level : 1,
+      survivalTime: Math.round(survived),
+      kills: G.player ? G.kills : 0,
+      score: live ? runScoreOf(survived) : (G.state === 'result' ? (progress.lastScore || 0) : 0),
+      questionsSolved: progress.total,
+      firstTryCorrect: progress.first,
+      totalCorrect: progress.correct,
+      unitStats: progress.byUnit,
+      lastHeartbeat: Date.now(),
+      bestScore: progress.bestScore,
+      bestTime: progress.bestTime,
+      bestLevel: progress.bestLevel,
+      bestKills: progress.bestKills,
+      runs: progress.runs,
+      firstSeen: progress.firstSeen || Date.now()
+    };
+  }
+
+  function setBadge(kind) {
+    var el = $('pb-live');
+    syncBadge = kind;
+    if (!el) return;
+    var map = {
+      ok: ['<i class="on"></i>실시간 연결됨', 'ok'],
+      local: ['<i class="on"></i>로컬 모드', 'local'],
+      error: ['<i></i>서버 연결 안 됨', 'error'],
+      idle: ['<i></i>연결 확인 중', '']
+    };
+    var m = map[kind] || map.idle;
+    el.className = 'pb-live' + (m[1] ? ' ' + m[1] : '');
+    el.innerHTML = m[0];
+  }
+
+  function flashBar(msg) {
+    var el = $('pb-live');
+    if (!el) return;
+    if (flashTimer) clearTimeout(flashTimer);
+    el.className = 'pb-live warn';
+    el.textContent = msg;
+    flashTimer = setTimeout(function () {
+      flashTimer = null;
+      setBadge(syncBadge || 'idle');
+    }, 2600);
+  }
+
+  function applyProfileToUI() {
+    var el = $('hud-name');
+    if (!el) return;
+    el.innerHTML = '<b>' + escapeHtml(profile.name || '모험가') + '</b>' +
+      (profile.group ? '<i>' + escapeHtml(profile.group) + '</i>' : '');
+  }
+
+  function initProfileUI() {
+    var nameInput = $('input-name');
+    var groupInput = $('input-group');
+    if (nameInput) {
+      nameInput.value = profile.name;
+      nameInput.addEventListener('input', function () {
+        profile.name = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+        saveProfile();
+        if (profile.name) schedulePublish(1800);
+      });
+      nameInput.addEventListener('change', function () {
+        profile.name = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+        this.value = profile.name;
+        saveProfile();
+        if (profile.name) schedulePublish(400);
+      });
+    }
+    if (groupInput) {
+      groupInput.value = profile.group;
+      groupInput.addEventListener('input', function () {
+        profile.group = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 10);
+        saveProfile();
+        if (profile.name) schedulePublish(1800);
+      });
+      groupInput.addEventListener('change', function () {
+        profile.group = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 10);
+        this.value = profile.group;
+        saveProfile();
+        if (profile.name) schedulePublish(400);
+      });
+    }
+    applyProfileToUI();
+    if (SYNC) {
+      setBadge(SYNC.config().configured ? 'idle' : 'local');
+      if (profile.name) setTimeout(function () { publish(); }, 900);
+    }
+  }
+
+  function requireName() {
+    var input = $('input-name');
+    if (input) {
+      input.classList.remove('shake');
+      void input.offsetWidth;
+      input.classList.add('shake');
+      setTimeout(function () { input.classList.remove('shake'); }, 620);
+      input.focus();
+    }
+    flashBar('이름을 먼저 입력해 주세요');
+    Audio.deny();
+  }
+
+  function publish() {
+    if (!SYNC || !profile.name) return;
+    var rec = currentRecord();
+    SYNC.localPut(rec);
+    if (!SYNC.config().configured) { setBadge('local'); return; }
+    SYNC.upsertPlayer(rec).then(function () {
+      if (syncBadge !== 'ok') setBadge('ok');
+    }, function () {
+      if (syncBadge !== 'error') setBadge('error');
+    });
+  }
+
+  function schedulePublish(ms) {
+    if (publishTimer) clearTimeout(publishTimer);
+    publishTimer = setTimeout(function () { publishTimer = null; publish(); }, ms || 1200);
+  }
+
+  function logEventSafe(type, details) {
+    if (!SYNC || !profile.name) return;
+    try {
+      SYNC.logEvent(profile.name, profile.group, type, details).then(null, function () { });
+    } catch (err) { }
+  }
+
+  function logQuizSafe(prob, chosen, firstTry) {
+    if (!SYNC || !profile.name || !prob) return;
+    try {
+      SYNC.logQuiz({
+        playerId: SYNC.pid(),
+        name: profile.name,
+        classCode: profile.group,
+        unit: prob.unit,
+        question: plainText(prob.question),
+        chosen: chosen,
+        correct: plainText(prob.choices[prob.answer]),
+        firstTry: !!firstTry
+      }).then(null, function () { });
+    } catch (err) { }
+  }
+
+  loadProfile();
+  loadProgress();
+
   /* ---------------------------------------------------------------- 사운드 */
   var Audio = (function () {
     var actx = null;
@@ -4209,6 +4468,7 @@
   }
 
   function startRun(classId) {
+    if (!profile.name) { requireName(); return; }
     G.cls = classById(classId);
     G.unitId = menuUnit;
     G.unit = MATHBANK.unitById(menuUnit);
@@ -4228,10 +4488,14 @@
     }
     renderSlots();
     syncHUD(1);
+    applyProfileToUI();
     Audio.unlock();
     Audio.click();
-    banner('10분을 버텨라');
+    banner(profile.name + ' 님 · 10분을 버텨라');
     resize();
+    if (!progress.firstSeen) { progress.firstSeen = Date.now(); saveProgress(); }
+    logEventSafe('run_start', (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + ' · ' + G.cls.name);
+    publish();
   }
 
   function endRun(victory) {
@@ -4253,10 +4517,23 @@
     if (victory) save.best.victory = true;
     persist();
 
+    var score = runScoreOf(survived);
+    progress.runs++;
+    progress.lastScore = score;
+    if (score > progress.bestScore) progress.bestScore = score;
+    progress.bestTime = Math.max(progress.bestTime, Math.round(survived));
+    progress.bestLevel = Math.max(progress.bestLevel, G.level);
+    progress.bestKills = Math.max(progress.bestKills, G.kills);
+    saveProgress();
+    publish();
+    logEventSafe('run_end', (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') +
+      ' · ' + fmtTime(survived) + ' · Lv.' + G.level + ' · 처치 ' + G.kills + ' · 점수 ' + score + (victory ? ' · 승리' : ''));
+
     hideJoystick();
     $('hud').classList.add('hidden');
 
     var statHtml = '<div class="stat-grid">' +
+      '<div class="sg"><span>점수</span><b>' + fmt(score) + '</b></div>' +
       '<div class="sg"><span>생존 시간</span><b>' + fmtTime(survived) + (newBestTime ? ' ★' : '') + '</b></div>' +
       '<div class="sg"><span>처치</span><b>' + fmt(G.kills) + (newBestKill ? ' ★' : '') + '</b></div>' +
       '<div class="sg"><span>레벨</span><b>' + G.level + (newBestLv ? ' ★' : '') + '</b></div>' +
@@ -4283,7 +4560,8 @@
       '<div class="rs">' + (victory ? '성문 너머의 어둠을 밝혔다 · 최종 보스 격파' : '어둠이 너를 삼켰다. 골드는 남는다.') + '</div>' +
       '</div>' +
       '<div class="gold-earned">◈ ' + fmt(earned) + (bonus ? ' <small>승리 보너스 +' + bonus + ' 포함</small>' : '') + '</div>' +
-      '<p class="result-unit">던전 · ' + (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + '</p>' +
+      '<p class="result-unit">' + escapeHtml(profile.name || '') + (profile.group ? ' · ' + escapeHtml(profile.group) : '') +
+      ' · 던전 · ' + (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + '</p>' +
       statHtml + quizStatsHTML() + loadout +
       '<div class="modal-foot">' +
       '<button class="btn primary" id="btn-again">다시 도전</button>' +
@@ -4623,6 +4901,7 @@
     u.total++;
     if (firstTry) u.first++;
     if (solved) u.correct++;
+    noteQuiz(prob.unit, firstTry, solved);
   }
 
   function answerQuiz(idx) {
@@ -4649,6 +4928,7 @@
       else okMsg = q.firstTry ? '첫 시도 성공 — 정답 보너스가 적용됩니다.' : '정답입니다. 카드가 열립니다.';
       fb.innerHTML = '<span class="ok">정답!</span> ' + okMsg +
         '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
+      logQuizSafe(q.prob, q.prob.choices[idx], q.firstTry);
       showQuizContinue('계속');
     } else {
       q.attempts++;
@@ -4665,6 +4945,7 @@
         }
         fb.innerHTML = '<span class="no">두 번 모두 아쉬웠습니다.</span> 정답은 ' + q.prob.choices[q.prob.answer] + ' 입니다.' +
           '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
+        logQuizSafe(q.prob, q.prob.choices[idx], false);
         showQuizContinue('계속 (보상 축소)');
       } else {
         fb.innerHTML = '<span class="no">다시 한 번!</span> 한 번 더 도전할 수 있습니다.' +
@@ -5081,7 +5362,9 @@
       }).join('') : '<div class="lo-row" style="color:#8e93a8">아직 없음</div>') + '</div></div>';
 
     var unitName = G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤';
-    openModal('<div class="modal-head"><h2>일시정지</h2><p>' + fmtTime(G.t) + ' / 10:00 · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
+    openModal('<div class="modal-head"><h2>일시정지</h2><p>' + escapeHtml(profile.name || '') +
+      (profile.group ? ' · ' + escapeHtml(profile.group) : '') + ' · ' +
+      fmtTime(G.t) + ' / 10:00 · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
       stats + loadout + quizStatsHTML() +
       '<div class="modal-foot">' +
       '<button class="btn primary" id="btn-resume">계속하기</button>' +
@@ -5297,6 +5580,7 @@
 
   /* ---------------------------------------------------------------- 초기화 */
   function init() {
+    initProfileUI();
     renderMenu();
     $('btn-start').addEventListener('click', function () { startRun(menuSel); });
     $('btn-pause').addEventListener('click', function () {
@@ -5315,6 +5599,15 @@
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
 
+    /* 서버 하트비트 — 8초마다 현재 상태를 올립니다. */
+    setInterval(function () {
+      if (document.hidden) return;
+      publish();
+    }, HEARTBEAT_MS);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) publish();
+    });
+
     requestAnimationFrame(loop);
   }
 
@@ -5327,7 +5620,11 @@
     weapons: WEAPONS,
     math: MATHBANK,
     start: startRun,
-    version: '1.1.0'
+    sync: SYNC,
+    profile: profile,
+    progress: progress,
+    publish: publish,
+    version: '1.2.0'
   };
 
   init();
