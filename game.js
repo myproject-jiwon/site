@@ -596,7 +596,7 @@
     }
   };
 
-  var ARENA = 1180; /* 중심 0,0 기준 반폭 */
+  var ARENA = 1560; /* 중심 0,0 기준 반폭 → 3120 × 3120 던전 */
 
   /* 카드 등급 */
   var RARITIES = {
@@ -1867,6 +1867,95 @@
   /* 경기장 바닥 · 룬 원 · 경계 (세계 좌표계 안에서 호출) */
   var arenaGrad = null;
 
+  /* 던전 지형지물 — 고정 시드로 배치해 이동감을 준다 */
+  var PROPS = (function () {
+    var out = [];
+    var seed = 20251214;
+    function rr() { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }
+    for (var i = 0; i < 130; i++) {
+      var x = (rr() * 2 - 1) * (ARENA - 90);
+      var y = (rr() * 2 - 1) * (ARENA - 90);
+      if (x * x + y * y < 300 * 300) continue;
+      var t = rr();
+      out.push({
+        x: x, y: y, s: 0.7 + rr() * 0.9, rot: rr() * TAU,
+        type: t < 0.3 ? 'pillar' : (t < 0.6 ? 'rune' : (t < 0.82 ? 'crystal' : 'crack'))
+      });
+    }
+    return out;
+  })();
+
+  function drawProps(camX, camY) {
+    var m = 140;
+    for (var i = 0; i < PROPS.length; i++) {
+      var p = PROPS[i];
+      if (Math.abs(p.x - camX) > view.w / 2 + m || Math.abs(p.y - camY) > view.h / 2 + m) continue;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(p.s, p.s);
+      if (p.type === 'pillar') {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 22, 9, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#1b1c2b';
+        ctx.strokeStyle = 'rgba(120,130,180,0.24)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(-13, -46, 26, 56);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#232438';
+        ctx.fillRect(-13, -46, 26, 8);
+        ctx.strokeStyle = 'rgba(232,194,104,0.16)';
+        ctx.beginPath();
+        ctx.moveTo(-7, -34);
+        ctx.lineTo(7, -34);
+        ctx.stroke();
+      } else if (p.type === 'rune') {
+        ctx.strokeStyle = 'rgba(139,123,255,0.2)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([4, 9]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(0, -13);
+        ctx.lineTo(11, 0);
+        ctx.lineTo(0, 13);
+        ctx.closePath();
+        ctx.stroke();
+      } else if (p.type === 'crystal') {
+        ctx.fillStyle = 'rgba(127,208,255,0.42)';
+        ctx.shadowColor = '#7fd0ff';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(0, 12);
+        ctx.lineTo(-8, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-20, -8);
+        ctx.lineTo(-4, 2);
+        ctx.lineTo(10, -4);
+        ctx.lineTo(22, 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   function drawArena(t) {
     var r = 26;
     ctx.save();
@@ -2200,6 +2289,7 @@
     ctx.translate(view.cx - camX, view.cy - camY);
 
     drawArena(t);
+    drawProps(camX, camY);
 
     /* 장판 */
     for (var h = 0; h < G.hazards.length; h++) {
@@ -3265,7 +3355,7 @@
       var g = gcd(a, b), sa = a / g, sb = b / g;
       var A = a * k, B = b * k;
       return build(U,
-        '<p>' + A + ' : ' + B + '을 가장 간단한 자연수의 비로 나타내면?</p>',
+        '<p>다음 비를 가장 간단한 자연수의 비로 나타내면?</p><div class="ratio-line">' + A + ' : ' + B + '</div>',
         { html: sa + ' : ' + sb, val: sa * 100 + sb },
         [
           { html: sb + ' : ' + sa, val: sb * 100 + sa },
@@ -3284,7 +3374,7 @@
       var sa = a10 / g, sb = b10 / g;
       var a = a10 / 10, b = b10 / 10;
       return build(U,
-        '<p>' + num(a) + ' : ' + num(b) + '를 가장 간단한 자연수의 비로 나타내면?</p>',
+        '<p>다음 비를 가장 간단한 자연수의 비로 나타내면?</p><div class="ratio-line">' + num(a) + ' : ' + num(b) + '</div>',
         { html: sa + ' : ' + sb, val: sa * 1000 + sb },
         [
           { html: sb + ' : ' + sa, val: sb * 1000 + sa },
@@ -3303,7 +3393,7 @@
       var g = gcd(A, B);
       var sa = A / g, sb = B / g;
       return build(U,
-        '<p>' + frN(a.n, a.d) + ' : ' + frN(b.n, b.d) + '를 가장 간단한 자연수의 비로 나타내면?</p>',
+        '<p>다음 비를 가장 간단한 자연수의 비로 나타내면?</p><div class="ratio-line">' + frN(a.n, a.d) + ' : ' + frN(b.n, b.d) + '</div>',
         { html: sa + ' : ' + sb, val: sa * 1000 + sb },
         [
           { html: sb + ' : ' + sa, val: sb * 1000 + sa },
