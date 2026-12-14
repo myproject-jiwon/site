@@ -708,7 +708,7 @@
 
   function makePlayer(cls) {
     var p = {
-      x: 0, y: 0, r: 13,
+      x: 0, y: 0, r: 15,
       hp: 1,
       level: 1,
       weapons: [],
@@ -1894,23 +1894,41 @@
       ctx.translate(p.x, p.y);
       ctx.scale(p.s, p.s);
       if (p.type === 'pillar') {
-        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
         ctx.beginPath();
-        ctx.ellipse(0, 10, 22, 9, 0, 0, TAU);
+        ctx.ellipse(0, 10, 26, 10, 0, 0, TAU);
         ctx.fill();
-        ctx.fillStyle = '#1b1c2b';
-        ctx.strokeStyle = 'rgba(120,130,180,0.24)';
+        /* 밑받침 */
+        ctx.fillStyle = '#171827';
+        ctx.strokeStyle = 'rgba(120,130,180,0.22)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.rect(-13, -46, 26, 56);
+        ctx.rect(-20, 0, 40, 10);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#232438';
-        ctx.fillRect(-13, -46, 26, 8);
-        ctx.strokeStyle = 'rgba(232,194,104,0.16)';
+        /* 기둥 몸통 */
+        ctx.fillStyle = '#1e1f31';
+        ctx.strokeStyle = 'rgba(130,140,190,0.28)';
         ctx.beginPath();
-        ctx.moveTo(-7, -34);
-        ctx.lineTo(7, -34);
+        ctx.rect(-12, -44, 24, 46);
+        ctx.fill();
+        ctx.stroke();
+        /* 부러진 윗면 */
+        ctx.fillStyle = '#2a2c44';
+        ctx.beginPath();
+        ctx.moveTo(-12, -44);
+        ctx.lineTo(-4, -52);
+        ctx.lineTo(9, -47);
+        ctx.lineTo(12, -44);
+        ctx.closePath();
+        ctx.fill();
+        /* 룬 새김 */
+        ctx.strokeStyle = 'rgba(232,194,104,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(0, -34);
+        ctx.lineTo(0, -22);
+        ctx.moveTo(-6, -28);
+        ctx.lineTo(6, -28);
         ctx.stroke();
       } else if (p.type === 'rune') {
         ctx.strokeStyle = 'rgba(139,123,255,0.2)';
