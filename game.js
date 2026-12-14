@@ -1502,7 +1502,7 @@
     b.x = clamp(b.x, -ARENA + 30, ARENA - 30);
     b.y = clamp(b.y, -ARENA + 30, ARENA - 30);
 
-    if (b.shield && !b.quizDone && b.hp < b.maxHp * 0.985 && G.state === 'play') {
+    if (b.shield && !b.quizDone && b.hp < b.maxHp * 0.999 && G.state === 'play') {
       b.quizDone = true;
       openQuizForBoss(b);
       return;
@@ -1645,7 +1645,7 @@
       r: 26, icon: conf.icon, label: conf.label, color: conf.color,
       life: type === 'reward' ? 999 : 40, pulse: 0, used: false
     });
-    if (type !== 'reward') toast(conf.icon + ' ' + conf.label + '이(가) 나타났습니다');
+    if (type !== 'reward') toast(conf.icon + ' ' + conf.label + '이 나타났습니다');
   }
 
   function spawnGoblin() {
@@ -4731,7 +4731,7 @@
     render(ts / 1000);
 
     if (G.state === 'play' || G.state === 'levelup' || G.state === 'chest' ||
-      G.state === 'shrine' || G.state === 'pause') {
+      G.state === 'shrine' || G.state === 'pause' || G.state === 'quiz') {
       syncHUD(dt);
     }
   }
