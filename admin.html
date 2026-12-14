@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
 <meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=14" />
+<link rel="stylesheet" href="styles.css?v=15" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 </head>
 <body class="admin">
@@ -486,6 +486,27 @@
     if (!rows.length) {
       body += '<tr><td colspan="9"><div class="empty">조건에 맞는 학생 기록이 없습니다.<br />' +
         '학생이 게임에서 이름을 입력하고 문제를 풀면 여기에 쌓입니다.</div></td></tr>';
+    } else {
+      var qs = 0, ft = 0, tc = 0, best = 0, latest = 0;
+      for (var t = 0; t < rows.length; t++) {
+        qs += rows[t].questionsSolved || 0;
+        ft += rows[t].firstTryCorrect || 0;
+        tc += rows[t].totalCorrect || 0;
+        if ((rows[t].bestScore || 0) > best) best = rows[t].bestScore;
+        if ((rows[t].lastHeartbeat || 0) > latest) latest = rows[t].lastHeartbeat;
+      }
+      var ta1 = pct(ft, qs), ta2 = pct(tc, qs);
+      body += '<tr class="total">' +
+        '<td class="t-name">전체 (' + rows.length + '명)</td>' +
+        '<td class="t-dim">—</td>' +
+        '<td class="t-dim">—</td>' +
+        '<td class="t-num">' + qs + '</td>' +
+        '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta1) + '">' + ta1 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
+        '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta2) + '">' + ta2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
+        '<td class="t-dim">' + (rows.length === 1 ? '한 명 기준' : '학생 평균') + '</td>' +
+        '<td class="t-num">' + (best ? Number(best).toLocaleString() : '—') + '</td>' +
+        '<td class="t-dim">' + ago(latest) + '</td>' +
+        '</tr>';
     }
     for (var i = 0; i < rows.length; i++) {
       var p = rows[i];
