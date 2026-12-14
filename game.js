@@ -167,7 +167,10 @@
   }
 
   function plainText(html) {
-    return String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    var s = String(html || '');
+    s = s.replace(/<span class="frac"><span class="n">([^<]*)<\/span><span class="d">([^<]*)<\/span><\/span>/g, '$1/$2');
+    s = s.replace(/<span class="mixed"><b>([^<]*)<\/b>/g, '$1 ');
+    return s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
   function loadProfile() {
@@ -393,8 +396,8 @@
         name: profile.name,
         classCode: profile.group,
         unit: prob.unit,
-        question: plainText(prob.question),
-        chosen: chosen,
+        question: plainText(prob.q),
+        chosen: plainText(chosen),
         correct: plainText(prob.choices[prob.answer]),
         firstTry: !!firstTry
       }).then(null, function () { });
