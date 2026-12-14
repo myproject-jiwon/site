@@ -2564,6 +2564,7 @@
     function rint(a, b) { return Math.floor(a + Math.random() * (b - a + 1)); }
     function round2(x) { return Math.round(x * 100) / 100; }
     function num(x) { var r = round2(x); return String(r); }
+    function dec1(x) { return (Math.round(x * 10) / 10).toFixed(1); }
 
     /* ---- 표시 ---- */
     function frN(n, d) {
@@ -2650,7 +2651,7 @@
       var n = rint(2, hard ? 9 : 6);
       var r = fracAny(f.n, f.d * n);
       return build(U,
-        '<p>' + frN(f.n, f.d) + ' ÷ ' + n + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + frN(f.n, f.d) + ' ÷ ' + n + '의 몫은 얼마입니까?</p>',
         r,
         [
           fracProper(f.n * n, f.d),
@@ -2668,7 +2669,7 @@
       var a = randProper(), b = randProper();
       var r = fracAny(a.n * b.d, a.d * b.n);
       return build(U,
-        '<p>' + frN(a.n, a.d) + ' ÷ ' + frN(b.n, b.d) + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + frN(a.n, a.d) + ' ÷ ' + frN(b.n, b.d) + '의 몫은 얼마입니까?</p>',
         r,
         [
           fracAny(a.n * b.n, a.d * b.d),
@@ -2687,7 +2688,7 @@
       var n = rint(2, hard ? 9 : 6);
       var r = fracAny(n * f.d, f.n);
       return build(U,
-        '<p>' + n + ' ÷ ' + frN(f.n, f.d) + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + n + ' ÷ ' + frN(f.n, f.d) + '의 몫은 얼마입니까?</p>',
         r,
         [
           fracProper(n * f.n, f.d),
@@ -2707,7 +2708,7 @@
       var A = w1 * d1 + n1, B = d1, C = w2 * d2 + n2, D = d2;
       var r = fracAny(A * D, B * C);
       return build(U,
-        '<p>' + mixedN(w1, n1, d1) + ' ÷ ' + mixedN(w2, n2, d2) + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + mixedN(w1, n1, d1) + ' ÷ ' + mixedN(w2, n2, d2) + '의 몫은 얼마입니까?</p>',
         r,
         [
           fracAny(A * C, B * D),
@@ -2757,7 +2758,7 @@
       var a = randProper(), b = randProper();
       var target = fracAny(a.n * b.n, a.d * b.d);
       return build(U,
-        '<p>어떤 수를 ' + frN(a.n, a.d) + '(으)로 나누었더니 ' + frN(b.n, b.d) + '이(가) 되었습니다. 어떤 수는 얼마입니까?</p>',
+        '<p>어떤 수 ÷ ' + frN(a.n, a.d) + ' = ' + frN(b.n, b.d) + ' 일 때, 어떤 수는 얼마입니까?</p>',
         target,
         [
           fracAny(a.d * b.d, a.n * b.n),
@@ -2779,7 +2780,7 @@
       var a = a10 / 10, d = d10 / 10;
       var correct = { html: '<b>' + q + '</b>', val: q };
       return build(U,
-        '<p>' + num(a) + ' ÷ ' + num(d) + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + num(a) + ' ÷ ' + num(d) + '의 몫은 얼마입니까?</p>',
         correct,
         [
           { html: '<b>' + num(q / 10) + '</b>', val: q / 10 },
@@ -2795,12 +2796,13 @@
     function gDecDivDecDecimal(hard) {
       var U = UNITS[1];
       var d10 = rint(12, 45);
+      if (d10 % 10 === 0) d10 += 1;
       var q10 = rint(12, 45);
       var a = (d10 * q10) / 100;
       var q = q10 / 10;
       var correct = { html: '<b>' + num(q) + '</b>', val: q };
       return build(U,
-        '<p>' + num(a) + ' ÷ ' + num(d10 / 10) + ' 의 몫은 얼마입니까?</p>',
+        '<p>' + num(a) + ' ÷ ' + num(d10 / 10) + '의 몫은 얼마입니까?</p>',
         correct,
         [
           { html: '<b>' + num(q * 10) + '</b>', val: q * 10 },
@@ -2826,18 +2828,18 @@
         tries++;
       } while ((Math.abs((v * 10) % 1 - 0.5) < 0.04 || rounded === v) && tries < 30);
       var a = a100 / 100, d = d10 / 10;
-      var correct = { html: '<b>' + num(rounded) + '</b>', val: rounded };
+      var correct = { html: '<b>' + dec1(rounded) + '</b>', val: rounded };
       return build(U,
-        '<p>' + num(a) + ' ÷ ' + num(d) + ' 의 몫을 소수 첫째 자리까지 반올림하여 나타내면 얼마입니까?</p>',
+        '<p>' + num(a) + ' ÷ ' + num(d) + '의 몫을 소수 첫째 자리까지 반올림하여 나타내면 얼마입니까?</p>',
         correct,
         [
-          { html: '<b>' + num(rounded + 0.1) + '</b>', val: rounded + 0.1 },
-          { html: '<b>' + num(rounded - 0.1) + '</b>', val: rounded - 0.1 },
-          { html: '<b>' + num(Math.floor(v * 10) / 10) + '</b>', val: Math.floor(v * 10) / 10 },
-          { html: '<b>' + num(rounded + 0.2) + '</b>', val: rounded + 0.2 }
+          { html: '<b>' + dec1(rounded + 0.1) + '</b>', val: rounded + 0.1 },
+          { html: '<b>' + dec1(rounded - 0.1) + '</b>', val: rounded - 0.1 },
+          { html: '<b>' + dec1(Math.floor(v * 10) / 10) + '</b>', val: Math.floor(v * 10) / 10 },
+          { html: '<b>' + dec1(rounded + 0.2) + '</b>', val: rounded + 0.2 }
         ],
         '몫을 소수 둘째 자리까지 구한 뒤, 둘째 자리에서 반올림합니다.',
-        num(a) + ' ÷ ' + num(d) + ' = ' + num(v) + '… → 소수 첫째 자리까지 반올림하면 ' + num(rounded)
+        num(a) + ' ÷ ' + num(d) + ' = ' + num(v) + '… → 소수 첫째 자리까지 반올림하면 ' + dec1(rounded)
       );
     }
 
@@ -2848,7 +2850,7 @@
         var q = rint(4, 9), d10 = rint(15, 45);
         var a = (q * d10) / 10;
         return build(U,
-          '<p>' + num(a) + ' L의 주스를 ' + num(d10 / 10) + ' L씩 컵에 나누어 담으려고 합니다. 모두 몇 컵에 담을 수 있습니까?</p>',
+          '<p>' + num(a) + ' L의 주스를 한 컵에 ' + num(d10 / 10) + ' L씩 나누어 담으려고 합니다. 모두 몇 컵에 담을 수 있습니까?</p>',
           { html: '<b>' + q + '</b>컵', val: q },
           [
             { html: '<b>' + (q + 1) + '</b>컵', val: q + 1 },
@@ -2879,16 +2881,16 @@
       }
       var q3 = rint(3, 8), w = rint(2, 6);
       return build(U,
-        '<p>무게가 ' + num(q3 * w / 10) + ' kg인 상자를 한 사람이 ' + num(w / 10) + ' kg씩 옮길 때, 이 상자를 옮기는 데 몇 명이 필요합니까?</p>',
-        { html: '<b>' + q3 + '</b>명', val: q3 },
+        '<p>' + num(q3 * w / 10) + ' kg의 쌀을 한 봉지에 ' + num(w / 10) + ' kg씩 담으려고 합니다. 모두 몇 봉지에 담을 수 있습니까?</p>',
+        { html: '<b>' + q3 + '</b>봉지', val: q3 },
         [
-          { html: '<b>' + (q3 + 1) + '</b>명', val: q3 + 1 },
-          { html: '<b>' + (q3 - 1) + '</b>명', val: q3 - 1 },
-          { html: '<b>' + (q3 * 10) + '</b>명', val: q3 * 10 },
-          { html: '<b>' + w + '</b>명', val: w }
+          { html: '<b>' + (q3 + 1) + '</b>봉지', val: q3 + 1 },
+          { html: '<b>' + (q3 - 1) + '</b>봉지', val: q3 - 1 },
+          { html: '<b>' + (q3 * 10) + '</b>봉지', val: q3 * 10 },
+          { html: '<b>' + w + '</b>봉지', val: w }
         ],
-        '전체 무게를 한 사람이 옮기는 무게로 나눕니다.',
-        num(q3 * w / 10) + ' ÷ ' + num(w / 10) + ' = ' + (q3 * w) + ' ÷ ' + w + ' = ' + q3 + '명'
+        '전체 무게를 한 봉지에 담는 무게로 나눕니다.',
+        num(q3 * w / 10) + ' ÷ ' + num(w / 10) + ' = ' + (q3 * w) + ' ÷ ' + w + ' = ' + q3 + '봉지'
       );
     }
 
@@ -3008,7 +3010,7 @@
       while (a === b) b = rint(2, 9);
       var lab = a + ' : ' + b;
       return build(U,
-        '<p>비 ' + lab + '의 전항과 후항에 각각 ' + k + '을(를) 곱한 비는?</p>',
+        '<p>비 ' + lab + '의 전항과 후항을 각각 ' + k + '배 한 비는?</p>',
         { html: (a * k) + ' : ' + (b * k), val: (a * k) * 100 + b * k },
         [
           { html: (a + k) + ' : ' + (b + k), val: (a + k) * 100 + b + k },
