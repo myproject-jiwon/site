@@ -375,7 +375,7 @@ canvas#game {
   55% { transform: translateX(-3px); }
   75% { transform: translateX(3px); }
 }
-#input-group.pf-input { width: 104px; }
+#input-group.pf-input { width: 118px; cursor: pointer; }
 .pb-side { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
 .pb-live {
   display: inline-flex;
@@ -1356,7 +1356,7 @@ kbd {
   .pb-main { flex: 1 1 100%; gap: 8px; }
   .pf { flex: 1 1 auto; }
   .pf-input { width: 100%; min-width: 0; flex: 1 1 auto; }
-  #input-group.pf-input { width: 88px; flex: 0 1 88px; }
+  #input-group.pf-input { width: 118px; flex: 0 1 118px; }
   .pb-side { flex: 1 1 100%; justify-content: space-between; }
   .admin-link { padding: 6px 10px; font-size: 11px; }
   .shop-list { max-height: none; }

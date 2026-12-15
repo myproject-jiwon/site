@@ -178,9 +178,10 @@
       var o = JSON.parse(window.localStorage.getItem(PROFILE_KEY) || '{}');
       if (o && typeof o === 'object') {
         profile.name = String(o.name || '').slice(0, 12);
-        profile.group = String(o.group || '').slice(0, 10);
+        profile.group = String(o.group || '6-1').slice(0, 10);
       }
     } catch (err) { }
+    if (!/^6-[1-6]$/.test(profile.group)) profile.group = '6-1';
   }
 
   function saveProfile() {
@@ -332,14 +333,9 @@
     }
     if (groupInput) {
       groupInput.value = profile.group;
-      groupInput.addEventListener('input', function () {
-        profile.group = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 10);
-        saveProfile();
-        if (profile.name) schedulePublish(1800);
-      });
       groupInput.addEventListener('change', function () {
-        profile.group = String(this.value || '').replace(/\s+/g, ' ').trim().slice(0, 10);
-        this.value = profile.group;
+        profile.group = /^6-[1-6]$/.test(this.value) ? this.value : '6-1';
+        groupInput.value = profile.group;
         saveProfile();
         if (profile.name) schedulePublish(400);
       });
@@ -361,6 +357,19 @@
       input.focus();
     }
     flashBar('이름을 먼저 입력해 주세요');
+    Audio.deny();
+  }
+
+  function requireGroup() {
+    var input = $('input-group');
+    if (input) {
+      input.classList.remove('shake');
+      void input.offsetWidth;
+      input.classList.add('shake');
+      setTimeout(function () { input.classList.remove('shake'); }, 620);
+      input.focus();
+    }
+    flashBar('반을 선택해 주세요');
     Audio.deny();
   }
 
@@ -546,6 +555,14 @@
   };
 
   window.addEventListener('keydown', function (e) {
+    var target = e.target;
+    var isFormControl = target && (
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable
+    );
+    if (isFormControl) return;
     if (KEYMAP[e.code]) { Input.keys[KEYMAP[e.code]] = true; e.preventDefault(); }
     if (e.code === 'Escape') { onEscape(); }
     if (e.code === 'KeyM') { toggleMute(); }
@@ -553,6 +570,14 @@
   }, { passive: false });
 
   window.addEventListener('keyup', function (e) {
+    var target = e.target;
+    var isFormControl = target && (
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable
+    );
+    if (isFormControl) return;
     if (KEYMAP[e.code]) { Input.keys[KEYMAP[e.code]] = false; e.preventDefault(); }
   }, { passive: false });
 
@@ -3200,6 +3225,60 @@
         frN(b.n, b.d) + ' × ' + frN(a.n, a.d) + ' = ' + frN(a.n * b.n, a.d * b.d));
     }
 
+    function gFracDivideResultCompare() {
+      var U = UNITS[0];
+      var a = randProper(), b = randProper();
+      var va = fracAny(a.n, a.d * 2).val;
+      var vb = fracAny(b.n * 2, b.d).val;
+      var guard = 0;
+      while (Math.abs(va - vb) <= EPS && guard++ < 20) {
+        b = randProper();
+        vb = fracAny(b.n * 2, b.d).val;
+      }
+      var textA = frN(a.n, a.d) + ' ÷ 2';
+      var textB = frN(b.n, b.d) + ' × 2';
+      var correct = va < vb ? textA : textB;
+      var wrongs = [textA === correct ? textB : textA, '두 식의 값은 같다', '위의 두 식과는 다른 식'];
+      return concept(U,
+        '<p>' + textA + '와 ' + textB + ' 중 <b>값이 더 작은 식</b>은 어느 것입니까?</p>',
+        correct, wrongs,
+        '각 식의 몫을 구한 뒤 크기를 비교합니다.',
+        textA + ' = ' + num(va) + ', ' + textB + ' = ' + num(vb) + '이므로 ' + correct + '이(가) 더 작습니다.');
+    }
+
+    function gFracMissingDivisor() {
+      var U = UNITS[0];
+      var f = randProper(), n = rint(2, 6);
+      var quotient = fracAny(f.n, f.d * n);
+      return build(U,
+        '<p>' + frN(f.n, f.d) + ' ÷ □ = ' + quotient.html + '일 때, □에 알맞은 수는 얼마입니까?</p>',
+        { html: '<b>' + n + '</b>', val: n },
+        [
+          { html: '<b>' + (n + 1) + '</b>', val: n + 1 },
+          { html: '<b>' + (n - 1) + '</b>', val: n - 1 },
+          { html: '<b>' + (n * 2) + '</b>', val: n * 2 },
+          { html: '<b>1</b>', val: 1 }
+        ],
+        '나누는 수는 나누어지는 수를 몫으로 나누어 구합니다.',
+        '□ = ' + frN(f.n, f.d) + ' ÷ ' + quotient.html + ' = ' + n);
+    }
+
+    function gFracRemainingArea() {
+      var U = UNITS[0];
+      var a = randProper(), used = randProper(), guard = 0;
+      while ((used.n / used.d >= a.n / a.d) && guard++ < 20) used = randProper();
+      if (used.n / used.d >= a.n / a.d) {
+        used = { n: 1, d: a.d * 2 };
+      }
+      var remainVal = fracAny(a.n * used.d - a.d * used.n, a.d * used.d);
+      return build(U,
+        '<p>전체 밭의 넓이가 ' + frN(a.n, a.d) + ' km²이고 그중 ' + frN(used.n, used.d) + ' km²를 사용했습니다. 남은 밭의 넓이는 몇 km²입니까?</p>',
+        remainVal,
+        [fracProper(a.n + used.n, a.d + used.d), fracProper(a.n * used.n, a.d * used.d), fracProper(a.n, a.d + used.d), fracProper(a.d, a.n + used.n)],
+        '남은 넓이는 전체 넓이에서 사용한 넓이를 빼서 구합니다.',
+        frN(a.n, a.d) + ' − ' + frN(used.n, used.d) + ' = ' + remainVal.html + ' km²');
+    }
+
     /* ======================================================================
        단원 2. 소수의 나눗셈
        ====================================================================== */
@@ -3391,6 +3470,60 @@
         num(total10 / 10) + ' = ' + num(d10b / 10) + ' × ' + qb + ' + ' + num(rem) + ' → 남는 물은 ' + num(rem) + ' L');
     }
 
+    function gDecMissingDivisor() {
+      var U = UNITS[1];
+      var quotient = rint(3, 9);
+      var d10 = rint(11, 45);
+      var divisor = d10 / 10;
+      var a = round2(d10 * quotient / 10);
+      return build(U,
+        '<p>' + num(a) + ' ÷ □ = ' + quotient + '일 때, □에 알맞은 수는 얼마입니까?</p>',
+        { html: '<b>' + num(divisor) + '</b>', val: divisor },
+        [
+          { html: '<b>' + num(round2(divisor + 0.1)) + '</b>', val: round2(divisor + 0.1) },
+          { html: '<b>' + num(round2(divisor - 0.1)) + '</b>', val: round2(divisor - 0.1) },
+          { html: '<b>' + num(round2(divisor * 10)) + '</b>', val: round2(divisor * 10) },
+          { html: '<b>' + num(round2(quotient / 10)) + '</b>', val: round2(quotient / 10) }
+        ],
+        '나누는 수 = 나누어지는 수 ÷ 몫 입니다.',
+        num(a) + ' ÷ ' + quotient + ' = ' + num(divisor));
+    }
+
+    function gDecPerPerson() {
+      var U = UNITS[1];
+      var people = rint(3, 8);
+      var each = rint(8, 25) / 10;
+      var total = round2(people * each);
+      return build(U,
+        '<p>사탕이 모두 ' + num(total) + ' kg 있습니다. ' + people + '명이 똑같이 나누어 가지면 한 사람이 몇 kg을 가지겠습니까?</p>',
+        { html: '<b>' + num(each) + '</b> kg', val: each },
+        [
+          { html: '<b>' + num(round2(each + 0.5)) + '</b> kg', val: round2(each + 0.5) },
+          { html: '<b>' + num(round2(each - 0.2)) + '</b> kg', val: round2(each - 0.2) },
+          { html: '<b>' + num(round2(total * people)) + '</b> kg', val: round2(total * people) },
+          { html: '<b>' + people + '</b> kg', val: people }
+        ],
+        '전체 무게를 사람 수로 나눕니다.',
+        num(total) + ' ÷ ' + people + ' = ' + num(each) + ' kg');
+    }
+
+    function gDecAverageWord() {
+      var U = UNITS[1];
+      var a = rint(12, 30) / 10, b = rint(12, 30) / 10, c = rint(12, 30) / 10;
+      var avg = round2((a + b + c) / 3);
+      return build(U,
+        '<p>세 번 뛰어간 거리로 ' + num(a) + ' km, ' + num(b) + ' km, ' + num(c) + ' km를 뛰었습니다. 평균은 몇 km입니까? (소수 둘째 자리까지 반올림)</p>',
+        { html: '<b>' + dec2(avg) + '</b> km', val: avg },
+        [
+          { html: '<b>' + dec2(avg + 0.1) + '</b> km', val: avg + 0.1 },
+          { html: '<b>' + dec2(avg - 0.1) + '</b> km', val: avg - 0.1 },
+          { html: '<b>' + dec2(avg + 0.01) + '</b> km', val: avg + 0.01 },
+          { html: '<b>' + dec2(a + b + c) + '</b> km', val: round2(a + b + c) }
+        ],
+        '세 거리의 합을 횟수 3으로 나눕니다.',
+        '(' + num(a) + ' + ' + num(b) + ' + ' + num(c) + ') ÷ 3 = ' + dec2(avg) + ' km');
+    }
+
     /* ======================================================================
        단원 3. 공간과 입체
        ====================================================================== */
@@ -3457,7 +3590,7 @@
           { html: '<b>' + total + '</b>개', val: total },
           { html: '<b>' + (answer + 1) + '</b>개', val: answer + 1 },
           { html: '<b>' + gridFloor(g, f + 1) + '</b>개', val: gridFloor(g, f + 1) },
-          { html: '<b>' + (answer - 1) + '</b>개', val: answer - 1 }
+          { html: '<b>' + (answer > 0 ? answer - 1 : answer + 2) + '</b>개', val: answer > 0 ? answer - 1 : answer + 2 }
         ],
         f + '층에 놓이려면 각 칸의 수가 ' + f + ' 이상이어야 합니다.',
         f + ' 이상인 칸을 세면 ' + answer + '개입니다.');
@@ -3608,6 +3741,61 @@
       ];
       var item = items[rint(0, items.length - 1)];
       return concept(U, '<p>' + item.q + '</p>', item.c, item.w, item.h, item.s);
+    }
+
+    function gSpaceLayerDifference() {
+      var U = UNITS[2];
+      var n1 = rint(3, 9), n2 = rint(1, n1 - 1);
+      var diff = n1 - n2;
+      return build(U,
+        '<p>첫 번째 층에 쌓기나무가 ' + n1 + '개 있고, 두 번째 층에 ' + n2 + '개 있습니다. 두 층의 차이는 몇 개입니까?</p>',
+        { html: '<b>' + diff + '</b>개', val: diff },
+        [
+          { html: '<b>' + (n1 + n2) + '</b>개', val: n1 + n2 },
+          { html: '<b>' + n1 + '</b>개', val: n1 },
+          { html: '<b>' + n2 + '</b>개', val: n2 },
+          { html: '<b>' + (diff + 2) + '</b>개', val: diff + 2 }
+        ],
+        '큰 수에서 작은 수를 빼면 차이를 구할 수 있습니다.',
+        n1 + ' - ' + n2 + ' = ' + diff + '개');
+    }
+
+    function gSpaceTopViewPosition() {
+      var U = UNITS[2];
+      var cols = 3, rows = 3;
+      var g = randGrid(cols, rows, rint(5, 7));
+      var answer = gridFloor(g, 1);
+      return build(U,
+        '<p>다음 위에서 본 모양에서 ■이 표시된 자리는 몇 개입니까?</p>' + gridHTML(g),
+        { html: '<b>' + answer + '</b>개', val: answer },
+        [
+          { html: '<b>' + (answer + 1) + '</b>개', val: answer + 1 },
+          { html: '<b>' + (answer - 1) + '</b>개', val: answer - 1 },
+          { html: '<b>' + (answer * 2) + '</b>개', val: answer * 2 },
+          { html: '<b>9</b>개', val: 9 }
+        ],
+        '위에서 본 모양에서 ■로 표시된 칸을 직접 세어야 합니다.',
+        '■로 표시된 칸은 모두 ' + answer + '개입니다.');
+    }
+
+    function gSpaceHiddenCubes() {
+      var U = UNITS[2];
+      var cols = 3, rows = 2;
+      var g = randHeights(cols, rows);
+      var visible = gridFront(g, cols);
+      var total = gridTotal(g);
+      var hidden = total - visible;
+      return build(U,
+        '<p>아래 표의 쌓기나무를 앞에서 보았을 때 보이는 정사각형은 ' + visible + '개입니다. 전체 쌓기나무 중 앞에서 보이지 않는 쌓기나무는 몇 개입니까?</p>' + gridHTML(g, true),
+        { html: '<b>' + hidden + '</b>개', val: hidden },
+        [
+          { html: '<b>' + total + '</b>개', val: total },
+          { html: '<b>' + visible + '</b>개', val: visible },
+          { html: '<b>' + (hidden + 1) + '</b>개', val: hidden + 1 },
+          { html: '<b>' + (hidden > 0 ? hidden - 1 : hidden + 2) + '</b>개', val: hidden > 0 ? hidden - 1 : hidden + 2 }
+        ],
+        '전체 개수에서 앞에서 보이는 개수를 빼면 보이지 않는 개수를 구할 수 있습니다.',
+        '전체 ' + total + '개 - 앞에서 보이는 ' + visible + '개 = ' + hidden + '개');
     }
 
     /* ======================================================================
@@ -3836,6 +4024,61 @@
         '1개 = ' + total + ' ÷ ' + (a + b) + ' = ' + unit + '분 → ' + Math.max(a, b) + ' × ' + unit + ' = ' + big + '분');
     }
 
+    function gRatioCompare() {
+      var U = UNITS[3];
+      var k = rint(2, 5);
+      var a = rint(2, 8), b = rint(2, 8);
+      while (a === b) b = rint(2, 8);
+      var p = a / b, q = (a + k) / (b + k);
+      var correct = p > q ? a + ' : ' + b : (a + k) + ' : ' + (b + k);
+      var wrongs = p > q
+        ? [(a + k) + ' : ' + (b + k), b + ' : ' + a, (a + k + 1) + ' : ' + (b + k)]
+        : [a + ' : ' + b, b + ' : ' + a, (a + k) + ' : ' + (b + k + 1)];
+      return concept(U,
+        '<p>다음 두 비 중 <b>값이 더 큰 비</b>는 어느 것입니까? ' + a + ' : ' + b + ', ' + (a + k) + ' : ' + (b + k) + '</p>',
+        correct, wrongs,
+        '전항을 후항으로 나누어 비의 값을 비교합니다.',
+        a + ' ÷ ' + b + '와 ' + (a + k) + ' ÷ ' + (b + k) + '을 비교하면 ' + correct + '의 값이 더 큽니다.');
+    }
+
+    function gRatioFindOriginal() {
+      var U = UNITS[3];
+      var a = rint(2, 6), b = rint(2, 6);
+      while (a === b) b = rint(2, 6);
+      var unit = rint(3, 9);
+      var A = a * unit, B = b * unit;
+      var total = A + B;
+      return build(U,
+        '<p>A와 B의 비가 ' + a + ' : ' + b + '이고 A와 B의 합이 ' + total + '일 때, A는 얼마입니까?</p>',
+        { html: '<b>' + A + '</b>', val: A },
+        [
+          { html: '<b>' + B + '</b>', val: B },
+          { html: '<b>' + unit + '</b>', val: unit },
+          { html: '<b>' + (A + unit) + '</b>', val: A + unit },
+          { html: '<b>' + (B - unit) + '</b>', val: B - unit }
+        ],
+        '비의 합으로 전체를 나눈 뒤 전항에 해당하는 몫을 구합니다.',
+        '1개 = ' + total + ' ÷ ' + (a + b) + ' = ' + unit + ' → A = ' + A);
+    }
+
+    function gRatioScaleWord() {
+      var U = UNITS[3];
+      var real = rint(3, 9), map = rint(1, 3);
+      var length = rint(4, 12);
+      var answer = real * length;
+      return build(U,
+        '<p>지도에서 ' + map + ' cm가 실제로 ' + real + ' km를 나타냅니다. 지도에서 ' + (length * map) + ' cm인 두 장소 사이의 실제 거리는 몇 km입니까?</p>',
+        { html: '<b>' + answer + '</b> km', val: answer },
+        [
+          { html: '<b>' + (length + real) + '</b> km', val: length + real },
+          { html: '<b>' + (answer + real) + '</b> km', val: answer + real },
+          { html: '<b>' + length + '</b> km', val: length },
+          { html: '<b>' + (answer - real) + '</b> km', val: answer - real }
+        ],
+        '지도 길이와 실제 거리의 비를 이용해 1 cm가 나타내는 실제 거리를 구합니다.',
+        (length * map) + ' cm = ' + length + ' × ' + map + ' cm이므로 실제 거리는 ' + answer + ' km입니다.');
+    }
+
     /* ======================================================================
        단원 5. 원의 넓이
        ====================================================================== */
@@ -4007,6 +4250,62 @@
         s + ' × ' + s + ' − ' + (s / 2) + ' × ' + (s / 2) + ' × 3.14 = ' + num(hc) + ' cm²');
     }
 
+    function gCircleOutsideArc() {
+      var U = UNITS[4];
+      var r = rint(3, 10);
+      var arc = round2(r * PI);
+      var perimeter = round2(r * 2 + arc);
+      return build(U,
+        '<p>반지름이 ' + r + ' cm인 반원의 호의 길이와 지름의 합은 몇 cm입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(perimeter) + '</b> cm', val: perimeter },
+        [
+          { html: '<b>' + num(arc) + '</b> cm', val: arc },
+          { html: '<b>' + num(round2(r * PI)) + '</b> cm', val: round2(r * PI) },
+          { html: '<b>' + num(round2(r * 2 * PI + r)) + '</b> cm', val: round2(r * 2 * PI + r) },
+          { html: '<b>' + num(round2(r * 2 * 3.1)) + '</b> cm', val: round2(r * 2 * 3.1) }
+        ],
+        '반원의 호는 원주를 2로 나눈 값입니다. 지름을 더합니다.',
+        '호 ' + num(arc) + ' cm + 지름 ' + (r * 2) + ' cm = ' + num(perimeter) + ' cm');
+    }
+
+    function gCircleAreaFromDiameter() {
+      var U = UNITS[4];
+      var d = rint(4, 20) * 2;
+      var r = d / 2;
+      var area = round2(r * r * PI);
+      return build(U,
+        '<p>지름이 ' + d + ' cm인 원의 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(area) + '</b> cm²', val: area },
+        [
+          { html: '<b>' + num(round2(d * d * PI)) + '</b> cm²', val: round2(d * d * PI) },
+          { html: '<b>' + num(round2(d * PI)) + '</b> cm²', val: round2(d * PI) },
+          { html: '<b>' + num(round2(r * r * 3.1)) + '</b> cm²', val: round2(r * r * 3.1) },
+          { html: '<b>' + num(round2(area * 2)) + '</b> cm²', val: round2(area * 2) }
+        ],
+        '지름을 2로 나누어 반지름을 구한 뒤 넓이를 계산합니다.',
+        d + ' ÷ 2 = ' + r + ' cm → ' + r + ' × ' + r + ' × 3.14 = ' + num(area) + ' cm²');
+    }
+
+    function gCircleShadedRectangle() {
+      var U = UNITS[4];
+      var w = rint(5, 12), h = rint(4, 10);
+      var dia = Math.min(w, h);
+      var r = dia / 2;
+      var square = w * h;
+      var area = round2(square - r * r * PI);
+      return build(U,
+        '<p>가로가 ' + w + ' cm, 세로가 ' + h + ' cm인 직사각형 안에 지름이 ' + dia + ' cm인 원이 있습니다. 원을 뺀 나머지 넓이는 몇 cm²입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(area) + '</b> cm²', val: area },
+        [
+          { html: '<b>' + square + '</b> cm²', val: square },
+          { html: '<b>' + num(round2(r * r * PI)) + '</b> cm²', val: round2(r * r * PI) },
+          { html: '<b>' + num(round2(area + 10)) + '</b> cm²', val: round2(area + 10) },
+          { html: '<b>' + num(round2(square - r * r * 3.1)) + '</b> cm²', val: round2(square - r * r * 3.1) }
+        ],
+        '직사각형의 넓이에서 원의 넓이를 빼면 됩니다.',
+        w + ' × ' + h + ' − ' + r + ' × ' + r + ' × 3.14 = ' + num(area) + ' cm²');
+    }
+
     /* ======================================================================
        단원 6. 원기둥, 원뿔, 구
        ====================================================================== */
@@ -4137,25 +4436,65 @@
         num(circ) + ' × ' + h + ' = ' + num(area) + ' cm²');
     }
 
+    function gSolidElements() {
+      var U = UNITS[5];
+      var items = [
+        { q: '원기둥의 모서리의 수는 몇 개입니까?', c: '0개', w: ['1개', '2개', '무수히 많음'], h: '원기둥은 모서리가 없습니다.', s: '원기둥은 두 밑면과 옆면이 만나 곡면을 이루므로 모서리가 없습니다.' },
+        { q: '원뿔의 모서리의 수는 몇 개입니까?', c: '1개', w: ['0개', '2개', '무수히 많음'], h: '밑면과 옆면이 만나는 선을 세어 봅니다.', s: '원뿔의 밑면과 옆면이 만나는 원 모양의 모서리는 1개입니다.' },
+        { q: '구의 꼭짓점의 수는 몇 개입니까?', c: '0개', w: ['1개', '2개', '무수히 많음'], h: '구에는 뾰족한 부분이 없습니다.', s: '구에는 꼭짓점이 없습니다.' },
+        { q: '원기둥의 면의 수는 몇 개입니까?', c: '3개', w: ['1개', '2개', '4개'], h: '밑면 2개와 옆면 1개를 더합니다.', s: '원기둥은 밑면 2개와 옆면 1개로 모두 3개입니다.' }
+      ];
+      var item = items[rint(0, items.length - 1)];
+      return concept(U, '<p>' + item.q + '</p>', item.c, item.w, item.h, item.s);
+    }
+
+    function gSolidConeBaseCircumference() {
+      var U = UNITS[5];
+      var d = rint(4, 12);
+      var circumference = round2(d * PI);
+      return build(U,
+        '<p>밑면의 지름이 ' + d + ' cm인 원뿔이 있습니다. 밑면인 원의 둘레는 몇 cm입니까? (원주율 3.14)</p>',
+        { html: '<b>' + num(circumference) + '</b> cm', val: circumference },
+        [
+          { html: '<b>' + num(round2((d / 2) * PI)) + '</b> cm', val: round2((d / 2) * PI) },
+          { html: '<b>' + d + '</b> cm', val: d },
+          { html: '<b>' + num(round2(d * d * PI)) + '</b> cm', val: round2(d * d * PI) },
+          { html: '<b>' + num(round2(d * 3.1 * 2)) + '</b> cm', val: round2(d * 3.1 * 2) }
+        ],
+        '원뿔 밑면의 둘레는 원주와 같으므로 지름 × 원주율입니다.',
+        d + ' × 3.14 = ' + num(circumference) + ' cm');
+    }
+
+    function gSolidCompareSections() {
+      var U = UNITS[5];
+      var items = [
+        { q: '원기둥을 밑면에 평행한 평면으로 자르면 두 단면은 서로 어떤 관계입니까?', c: '합동인 원', w: ['서로 다른 원', '삼각형', '직사각형'], h: '밑면과 나란히 자르면 밑면과 같은 모양이 됩니다.', s: '밑면에 평행하게 자른 원기둥의 단면은 밑면과 합동인 원입니다.' },
+        { q: '구를 중심을 지나도록 자른 단면은 구의 무엇입니까?', c: '가장 큰 원', w: ['가장 작은 원', '삼각형', '직사각형'], h: '중심을 지나는 원은 지름이 구의 지름과 같습니다.', s: '구의 중심을 지나는 단면은 구의 가장 큰 원입니다.' },
+        { q: '원뿔을 밑면에 평행한 평면으로 자르면 위쪽에 생기는 입체도형은 무엇입니까?', c: '작은 원뿔', w: ['원기둥', '구', '삼각기둥'], h: '꼭짓점부터 자른 위쪽은 뾰족한 모양이 남습니다.', s: '밑면에 평행하게 자르면 위쪽은 작은 원뿔이 됩니다.' }
+      ];
+      var item = items[rint(0, items.length - 1)];
+      return concept(U, '<p>' + item.q + '</p>', item.c, item.w, item.h, item.s);
+    }
+
     /* ======================================================================
        단원별 생성기 목록
        ====================================================================== */
     var NORMAL = {
-      frac: [gFracDivNat, gFracDivNat, gMixedDivNat, gFracDivFracSame, gFracDivFrac, gFracDivFrac, gNatDivFrac, gMixedDivMixed, gFracWord, gFracWord],
-      dec: [gDecDivDec, gDecDivDec, gDecDivDecDecimal, gDecDivTwoPlace, gNatDivDec, gDecWord, gDecWord, gDecRound1, gDecRound2],
-      space: [gSpaceTotal, gSpaceTotal, gSpaceFloor, gSpaceFront, gSpaceSide, gSpaceLayers, gSpaceFloors, gSpaceCube, gSpaceMin, gSpaceConcept],
-      ratio: [gRatioProperty, gRatioSimplest, gRatioSimplest, gRatioDecimal, gRatioFraction, gProportionBlank, gProportionBlank2, gDistribute, gDistributeRect],
-      circle: [gCircumference, gCircleArea, gCircleArea, gCirclePi3, gHalfCircle, gQuarterCircle, gDonut, gCircumferenceToRadius, gSquareCircle],
-      solid: [gSolidConcept, gSolidConcept, gSolidDiameter, gSolidBaseArea, gSolidNetWidth, gSolidNetHeight, gSolidSideArea]
+      frac: [gFracDivNat, gFracDivNat, gMixedDivNat, gFracDivFracSame, gFracDivFrac, gFracDivFrac, gNatDivFrac, gMixedDivMixed, gFracWord, gFracWord, gFracWhichNumber, gFracDivideResultCompare, gFracMissingDivisor, gFracRemainingArea],
+      dec: [gDecDivDec, gDecDivDec, gDecDivDecDecimal, gDecDivTwoPlace, gNatDivDec, gDecWord, gDecWord, gDecRound1, gDecRound2, gDecMissingDivisor, gDecPerPerson, gDecAverageWord],
+      space: [gSpaceTotal, gSpaceTotal, gSpaceFloor, gSpaceFront, gSpaceSide, gSpaceLayers, gSpaceFloors, gSpaceCube, gSpaceMin, gSpaceConcept, gSpaceLayerDifference, gSpaceTopViewPosition, gSpaceHiddenCubes],
+      ratio: [gRatioProperty, gRatioSimplest, gRatioSimplest, gRatioDecimal, gRatioFraction, gProportionBlank, gProportionBlank2, gDistribute, gDistributeRect, gDistributeTime, gRatioCompare, gRatioFindOriginal, gRatioScaleWord],
+      circle: [gCircumference, gCircleArea, gCircleArea, gCirclePi3, gHalfCircle, gQuarterCircle, gDonut, gCircumferenceToRadius, gSquareCircle, gCircleOutsideArc, gCircleAreaFromDiameter, gCircleShadedRectangle],
+      solid: [gSolidConcept, gSolidConcept, gSolidDiameter, gSolidBaseArea, gSolidNetWidth, gSolidNetHeight, gSolidSideArea, gSolidElements, gSolidConeBaseCircumference, gSolidCompareSections]
     };
 
     var HARD = {
-      frac: [gMixedDivNat, gMixedDivMixed, gFracWord, gFracWord, gFracDivFrac, gNatDivFrac, gFracWhichNumber],
-      dec: [gDecRound1, gDecRound2, gDecWord, gDecWord, gDecDivTwoPlace, gNatDivDec],
-      space: [gSpaceFront, gSpaceSide, gSpaceMax, gSpaceFloor, gSpaceMin, gSpaceCube],
-      ratio: [gDistribute, gDistributeRect, gDistributeTime, gProportionShift, gProportionProduct, gProportionBlank2, gRatioFraction],
-      circle: [gDonut, gSquareCircle, gHalfCircle, gQuarterCircle, gCircumferenceToArea, gCircumferenceToRadius, gCirclePi3],
-      solid: [gSolidSideArea, gSolidNetWidth, gSolidNetHeight, gSolidDiameter, gSolidBaseArea, gSolidConcept]
+      frac: [gMixedDivNat, gMixedDivMixed, gFracWord, gFracWord, gFracDivFrac, gNatDivFrac, gFracWhichNumber, gFracDivideResultCompare, gFracMissingDivisor, gFracRemainingArea],
+      dec: [gDecRound1, gDecRound2, gDecWord, gDecWord, gDecDivTwoPlace, gNatDivDec, gDecMissingDivisor, gDecPerPerson, gDecAverageWord],
+      space: [gSpaceFront, gSpaceSide, gSpaceMax, gSpaceFloor, gSpaceMin, gSpaceCube, gSpaceLayerDifference, gSpaceHiddenCubes, gSpaceTopViewPosition],
+      ratio: [gDistribute, gDistributeRect, gDistributeTime, gProportionShift, gProportionProduct, gProportionBlank2, gRatioFraction, gRatioCompare, gRatioFindOriginal, gRatioScaleWord],
+      circle: [gDonut, gSquareCircle, gHalfCircle, gQuarterCircle, gCircumferenceToArea, gCircumferenceToRadius, gCirclePi3, gCircleOutsideArc, gCircleAreaFromDiameter, gCircleShadedRectangle],
+      solid: [gSolidSideArea, gSolidNetWidth, gSolidNetHeight, gSolidDiameter, gSolidBaseArea, gSolidConcept, gSolidElements, gSolidConeBaseCircumference, gSolidCompareSections]
     };
 
     /* 안전망: 생성 실패 시 사용할 고정 문제 */
@@ -4474,6 +4813,7 @@
 
   function startRun(classId) {
     if (!profile.name) { requireName(); return; }
+    if (!/^6-[1-6]$/.test(profile.group)) { requireGroup(); return; }
     G.cls = classById(classId);
     G.unitId = menuUnit;
     G.unit = MATHBANK.unitById(menuUnit);

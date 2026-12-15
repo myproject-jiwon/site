@@ -89,6 +89,7 @@
   var POLL_REMOTE = 4000;
   var POLL_LOCAL = 1500;
   var ACTIVE_MS = 20000;
+  var ADMIN_PASSWORD = '612600';
 
   var UNITS = [
     { id: 'frac', no: 1, name: '분수의 나눗셈', short: '분수' },
@@ -582,6 +583,37 @@
     $('adm-modal-body').innerHTML = '';
   }
 
+  function openSettingsPassword() {
+    openModal(
+      '<div class="modal-head"><h2>서버 설정 잠금</h2>' +
+      '<p>서버 설정을 변경하려면 비밀번호를 입력하세요.</p></div>' +
+      '<div class="adm-field"><label for="settings-password">비밀번호</label>' +
+      '<input id="settings-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="settings-password-error"></div>' +
+      '<div class="modal-foot">' +
+      '<button class="adm-btn primary" id="settings-password-go">확인</button>' +
+      '<button class="adm-btn" id="settings-password-cancel">취소</button>' +
+      '</div>'
+    );
+    var input = $('settings-password');
+    var error = $('settings-password-error');
+    var check = function () {
+      if (input.value === ADMIN_PASSWORD) {
+        openSettings();
+        return;
+      }
+      error.className = 'adm-test err';
+      error.textContent = '비밀번호가 틀렸습니다.';
+      input.select();
+    };
+    $('settings-password-go').addEventListener('click', check);
+    $('settings-password-cancel').addEventListener('click', closeModal);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') check();
+    });
+    input.focus();
+  }
+
   function openSettings() {
     var cfg = S.config();
     openModal(
@@ -652,14 +684,25 @@
       '<li>이 브라우저에 저장된 로컬 기록</li>' +
       '</ul>' +
       '<p class="adm-hint" style="margin-top:10px">학생 기기의 골드·영구 강화는 지워지지 않습니다. 새 학급을 시작할 때만 사용하세요.</p>' +
+      '<div class="adm-field" style="margin-top:12px"><label for="reset-password">비밀번호</label>' +
+      '<input id="reset-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="reset-password-error"></div>' +
       '<div class="modal-foot">' +
       '<button class="adm-btn danger" id="reset-go">모두 지우기</button>' +
       '<button class="adm-btn" id="reset-cancel">취소</button>' +
       '</div>'
     );
     $('reset-cancel').addEventListener('click', closeModal);
-    $('reset-go').addEventListener('click', function () {
-      var btn = this;
+    var resetPassword = $('reset-password');
+    var resetPasswordError = $('reset-password-error');
+    var resetData = function () {
+      if ($('reset-password').value !== ADMIN_PASSWORD) {
+        resetPasswordError.className = 'adm-test err';
+        resetPasswordError.textContent = '비밀번호가 틀렸습니다.';
+        $('reset-password').select();
+        return;
+      }
+      var btn = $('reset-go');
       btn.disabled = true;
       btn.textContent = '지우는 중…';
       var fin = function () {
@@ -679,7 +722,12 @@
           '<div class="modal-foot"><button class="adm-btn" id="reset-close">닫기</button></div>');
         $('reset-close').addEventListener('click', closeModal);
       });
+    };
+    $('reset-go').addEventListener('click', resetData);
+    resetPassword.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') resetData();
     });
+    resetPassword.focus();
   }
 
   /* ---------------------------------------------------------------- 이벤트 */
@@ -691,7 +739,7 @@
       setTimeout(function () { btn.disabled = false; }, 600);
     });
     $('btn-csv').addEventListener('click', downloadCsv);
-    $('btn-settings').addEventListener('click', openSettings);
+    $('btn-settings').addEventListener('click', openSettingsPassword);
     $('btn-reset').addEventListener('click', openReset);
 
     $('adm-modal').addEventListener('click', function (ev) {

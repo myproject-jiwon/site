@@ -81,9 +81,15 @@
               autocapitalize="off" spellcheck="false" placeholder="이름을 입력하세요" aria-label="플레이어 이름" />
           </label>
           <label class="pf">
-            <span class="pf-label">반 코드 <em>선택</em></span>
-            <input id="input-group" class="pf-input" type="text" maxlength="10" autocomplete="off"
-              autocapitalize="off" spellcheck="false" placeholder="예: 6-2" aria-label="반 코드" />
+            <span class="pf-label">반 코드 <em>필수</em></span>
+            <select id="input-group" class="pf-input" aria-label="반 코드" required>
+              <option value="6-1">6학년 1반</option>
+              <option value="6-2">6학년 2반</option>
+              <option value="6-3">6학년 3반</option>
+              <option value="6-4">6학년 4반</option>
+              <option value="6-5">6학년 5반</option>
+              <option value="6-6">6학년 6반</option>
+            </select>
           </label>
         </div>
         <div class="pb-side">
