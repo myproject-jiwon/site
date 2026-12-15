@@ -45,13 +45,18 @@
   var DAY_LEN = 240;
   var HEART_MAX = 10;
 
-  /* 월드 */
-  var SX = 64, SZ = 64, SY = 34, SEA = 7, CH = 16;
-  var B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, COBBLE: 4, LOG: 5, LEAVES: 6, SAND: 7, WATER: 8, ORE_E: 9, ORE_D: 10, SNOW: 11, BEDROCK: 12 };
+  /* 월드 — 무한 청크 */
+  var CH = 16;            // 청크 한 변(블록)
+  var WH = 56;            // 월드 높이
+  var SEA = 20;           // 해수면 높이
+  var LOAD_R = 4;         // 플레이어 주변 로드 반경(청크)
+  var KEEP_R = 6;         // 이보다 멀면 언로드
+  var B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, COBBLE: 4, LOG: 5, LEAVES: 6, SAND: 7, WATER: 8, ORE_E: 9, ORE_D: 10, SNOW: 11, BEDROCK: 12, BIRCH_LOG: 13, BIRCH_LEAVES: 14, CACTUS: 15, COAL_ORE: 16 };
 
-  var blocks = new Uint8Array(SX * SY * SZ);
-  var heightMap = new Int16Array(SX * SZ);
-  var biomeMap = new Uint8Array(SX * SZ);
+  var chunks = {};        // "cx,cz" -> chunk
+  var chunkMods = {};     // "cx,cz" -> { blockIndex: blockId }
+  var buildQueue = [];
+  var worldSeed = 1337;
 
   var BIOMES = {
     grass: { name: '초원', climate: '온대 기후', icon: '🌳' },
@@ -64,14 +69,24 @@
   var BIOME_ID = { grass: 0, forest: 1, desert: 2, snow: 3, stone: 4, ocean: 5 };
   var BIOME_KEY = ['grass', 'forest', 'desert', 'snow', 'stone', 'ocean'];
 
-  function bidx(x, y, z) { return (y * SZ + z) * SX + x; }
+  function chunkKey(cx, cz) { return cx + ',' + cz; }
+
   function getBlock(x, y, z) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return 0;
-    return blocks[bidx(x, y, z)];
+    if (y < 0 || y >= WH) return 0;
+    var c = chunks[chunkKey(x >> 4, z >> 4)];
+    if (!c) return 0;
+    return c.blocks[(y * CH + (z & 15)) * CH + (x & 15)];
   }
   function setBlock(x, y, z, b) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return;
-    blocks[bidx(x, y, z)] = b;
+    if (y < 0 || y >= WH) return;
+    var k = chunkKey(x >> 4, z >> 4);
+    var c = chunks[k];
+    if (!c) return;
+    var idx = (y * CH + (z & 15)) * CH + (x & 15);
+    c.blocks[idx] = b;
+    var m = chunkMods[k];
+    if (!m) m = chunkMods[k] = {};
+    m[idx] = b;
   }
   function isSolid(b) { return b !== 0 && b !== B.WATER; }
 
@@ -334,9 +349,10 @@
   }
 
   /* ---------------------------------------------------------------- 텍스처 */
-  var ATLAS_COLS = 8, ATLAS_ROWS = 2, TPX = 16;
+  var ATLAS_COLS = 8, ATLAS_ROWS = 3, TPX = 16;
   var TEX_LIST = ['grass_top', 'grass_side', 'dirt', 'stone', 'cobble', 'log_side', 'log_top', 'leaves',
-    'sand', 'water', 'ore_emerald', 'ore_diamond', 'snow', 'bedrock'];
+    'sand', 'water', 'ore_emerald', 'ore_diamond', 'snow', 'bedrock',
+    'birch_log_side', 'birch_log_top', 'birch_leaves', 'cactus_side', 'coal_ore'];
   var TEX_FILES = {
     grass_top: 'textures/grass_top.png',
     grass_side: 'textures/grass_side.png',
@@ -351,7 +367,12 @@
     ore_emerald: 'textures/ore_emerald.png',
     ore_diamond: 'textures/ore_diamond.png',
     snow: 'textures/snow.png',
-    bedrock: 'textures/bedrock.png'
+    bedrock: 'textures/bedrock.png',
+    birch_log_side: 'textures/birch_log_side.png',
+    birch_log_top: 'textures/birch_log_top.png',
+    birch_leaves: 'textures/birch_leaves.png',
+    cactus_side: 'textures/cactus_side.png',
+    coal_ore: 'textures/coal_ore.png'
   };
   var atlasCanvas = null;
   var atlasTex = null;
@@ -453,125 +474,255 @@
       case B.ORE_D: return 11;
       case B.SNOW: return 12;
       case B.BEDROCK: return 13;
+      case B.BIRCH_LOG: return (face === 2 || face === 3) ? 15 : 14;
+      case B.BIRCH_LEAVES: return 16;
+      case B.CACTUS: return 17;
+      case B.COAL_ORE: return 18;
     }
     return 3;
   }
 
   /* ---------------------------------------------------------------- 월드 생성 */
+  /* ---------------------------------------------------------------- 노이즈 */
+  function ihash(x, z, s) {
+    var h = (x * 374761393 + z * 668265263 + s * 1442695041) | 0;
+    h = (h ^ (h >> 13)) * 1274126177;
+    h = h ^ (h >> 16);
+    return (h >>> 0) / 4294967296;
+  }
   function vnoise(x, z, s) {
     var xi = Math.floor(x), zi = Math.floor(z);
     var xf = x - xi, zf = z - zi;
     var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
-    var a = hash2(xi, zi, s), b = hash2(xi + 1, zi, s), c = hash2(xi, zi + 1, s), d = hash2(xi + 1, zi + 1, s);
+    var a = ihash(xi, zi, s), b = ihash(xi + 1, zi, s);
+    var c = ihash(xi, zi + 1, s), d = ihash(xi + 1, zi + 1, s);
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   }
-  function fbm(x, z, s) {
-    return vnoise(x, z, s) * 0.62 + vnoise(x * 2.1, z * 2.1, s + 1) * 0.26 + vnoise(x * 4.3, z * 4.3, s + 2) * 0.12;
+  function fbm(x, z, s, oct) {
+    var sum = 0, amp = 0.6, freq = 1, norm = 0;
+    var n = oct || 3;
+    for (var i = 0; i < n; i++) {
+      sum += vnoise(x * freq, z * freq, s + i * 17) * amp;
+      norm += amp;
+      amp *= 0.5;
+      freq *= 2.07;
+    }
+    return sum / norm;
   }
 
-  function generateWorld() {
-    blocks = new Uint8Array(SX * SY * SZ);
-    var x, y, z, i;
+  /* 높이 · 바이옴 (좌표만으로 결정되는 끝없는 지형) */
+  function terrainHeight(x, z) {
+    var cont = fbm(x * 0.0042, z * 0.0042, worldSeed + 11, 4);
+    var hills = fbm(x * 0.021, z * 0.021, worldSeed + 23, 3);
+    var mtn = fbm(x * 0.0075, z * 0.0075, worldSeed + 37, 3);
+    var h = 6 + cont * 26 + hills * 9;
+    if (mtn > 0.62) h += (mtn - 0.62) * 120;
+    return clamp(Math.floor(h), 2, WH - 10);
+  }
+  function biomeFor(x, z, h) {
+    if (h <= SEA) return 'ocean';
+    var temp = fbm(x * 0.006, z * 0.006, worldSeed + 51, 3) - (h - SEA) * 0.012;
+    var moist = fbm(x * 0.0075, z * 0.0075, worldSeed + 67, 3);
+    if (h > SEA + 24) return 'stone';
+    if (temp < 0.37) return 'snow';
+    if (temp > 0.6 && moist < 0.46) return 'desert';
+    if (moist > 0.55) return 'forest';
+    return 'grass';
+  }
+  function topBlockFor(bio) {
+    if (bio === 'desert') return B.SAND;
+    if (bio === 'snow') return B.SNOW;
+    if (bio === 'stone') return B.STONE;
+    if (bio === 'ocean') return B.SAND;
+    return B.GRASS;
+  }
 
-    for (z = 0; z < SZ; z++) {
-      for (x = 0; x < SX; x++) {
-        var hbase = 7 + fbm(x * 0.055, z * 0.055, 3) * 10;
-        var mtn = fbm(x * 0.032, z * 0.032, 17);
-        var temp = fbm(x * 0.04, z * 0.04, 29);
-        var moist = fbm(x * 0.045, z * 0.045, 41);
+  /* ---------------------------------------------------------------- 청크 생성 */
+  function setLocal(c, lx, y, lz, b) {
+    if (y < 0 || y >= WH) return;
+    c.blocks[(y * CH + lz) * CH + lx] = b;
+  }
 
-        var biome = 'grass';
-        if (mtn > 0.67) biome = 'stone';
-        else if (temp < 0.33) biome = 'snow';
-        else if (temp > 0.66 && moist < 0.48) biome = 'desert';
-        else if (moist > 0.58) biome = 'forest';
+  function genChunk(cx, cz) {
+    var c = {
+      cx: cx, cz: cz,
+      blocks: new Uint8Array(CH * CH * WH),
+      heights: new Int16Array(CH * CH),
+      biomes: new Uint8Array(CH * CH),
+      mesh: null, water: null, built: false
+    };
+    var pad = 3, span = CH + pad * 2;
+    var hg = new Int16Array(span * span), bg = new Uint8Array(span * span);
+    var px, pz;
+    for (pz = 0; pz < span; pz++) {
+      for (px = 0; px < span; px++) {
+        var wx0 = cx * CH + px - pad, wz0 = cz * CH + pz - pad;
+        var hh0 = terrainHeight(wx0, wz0);
+        hg[pz * span + px] = hh0;
+        bg[pz * span + px] = BIOME_ID[biomeFor(wx0, wz0, hh0)];
+      }
+    }
 
-        var h = Math.floor(hbase);
-        if (biome === 'stone') h += Math.floor((mtn - 0.67) * 46);
-        h = clamp(h, 3, SY - 12);
-
-        heightMap[z * SX + x] = h;
-        biomeMap[z * SX + x] = BIOME_ID[biome];
+    var lx, lz, y;
+    for (lz = 0; lz < CH; lz++) {
+      for (lx = 0; lx < CH; lx++) {
+        var wx = cx * CH + lx, wz = cz * CH + lz;
+        var h = hg[(lz + pad) * span + (lx + pad)];
+        var bioId = bg[(lz + pad) * span + (lx + pad)];
+        var bio = BIOME_KEY[bioId];
+        c.heights[lz * CH + lx] = h;
+        c.biomes[lz * CH + lx] = bioId;
 
         for (y = 0; y <= h; y++) {
           var b;
           if (y === 0) b = B.BEDROCK;
           else if (y < h - 3) {
             b = B.STONE;
-            var r = hash2(x * 3 + y, z * 5 - y, 61);
-            if (r < 0.022) b = B.ORE_E;
-            else if (r < 0.036) b = B.ORE_D;
+            var r = ihash(wx * 7 + y, wz * 13 - y, worldSeed + 91);
+            if (r < 0.012) b = B.COAL_ORE;
+            else if (r < 0.021) b = B.ORE_E;
+            else if (r < 0.025) b = B.ORE_D;
           } else if (y < h) {
-            b = (biome === 'desert') ? B.SAND : B.DIRT;
+            b = (bio === 'desert' || bio === 'ocean') ? B.SAND : (bio === 'stone' ? B.STONE : B.DIRT);
           } else {
-            if (biome === 'desert') b = B.SAND;
-            else if (biome === 'snow') b = B.SNOW;
-            else if (biome === 'stone') b = B.STONE;
-            else b = B.GRASS;
+            b = topBlockFor(bio);
           }
-          setBlock(x, y, z, b);
+          setLocal(c, lx, y, lz, b);
         }
-
         if (h < SEA) {
-          for (y = h + 1; y <= SEA; y++) setBlock(x, y, z, B.WATER);
-          if (biome !== 'desert') biomeMap[z * SX + x] = BIOME_ID.ocean;
+          for (y = h + 1; y <= SEA; y++) setLocal(c, lx, y, lz, B.WATER);
         }
       }
     }
+    decorateChunk(c, hg, bg, pad, span);
+    applyMods(c);
+    return c;
+  }
 
-    /* 스폰 지대 평평하게 */
-    var cx = SX / 2 | 0, cz = SZ / 2 | 0;
-    for (z = cz - 4; z <= cz + 4; z++) {
-      for (x = cx - 4; x <= cx + 4; x++) {
-        var hh = Math.max(SEA + 2, heightMap[z * SX + x]);
-        heightMap[z * SX + x] = hh;
-        for (y = 1; y <= hh; y++) setBlock(x, y, z, y < hh - 2 ? B.STONE : (y < hh ? B.DIRT : B.GRASS));
-        for (y = hh + 1; y <= SEA + 3; y++) setBlock(x, y, z, B.AIR);
-        biomeMap[z * SX + x] = BIOME_ID.grass;
-      }
+  function applyMods(c) {
+    var m = chunkMods[chunkKey(c.cx, c.cz)];
+    if (!m) return;
+    for (var idx in m) {
+      if (!Object.prototype.hasOwnProperty.call(m, idx)) continue;
+      c.blocks[idx | 0] = m[idx];
     }
+  }
 
-    /* 나무 */
-    for (z = 2; z < SZ - 2; z++) {
-      for (x = 2; x < SX - 2; x++) {
-        var bi = biomeMap[z * SX + x];
-        var chance = bi === BIOME_ID.forest ? 0.075 : (bi === BIOME_ID.grass ? 0.018 : 0);
-        if (chance === 0) continue;
-        if (hash2(x, z, 71) > chance) continue;
-        if (blocks[bidx(x, heightMap[z * SX + x], z)] !== B.GRASS) continue;
-        if (x > cx - 5 && x < cx + 5 && z > cz - 5 && z < cz + 5) continue;
-        plantTree(x, heightMap[z * SX + x] + 1, z, 4 + rint(0, 1));
+  /* 나무·선인장 — 청크 경계를 넘어도 이어지도록 주변 3칸까지 훑습니다 */
+  function decorateChunk(c, hg, bg, pad, span) {
+    var x0 = c.cx * CH, z0 = c.cz * CH;
+    for (var pz = 0; pz < span; pz++) {
+      for (var px = 0; px < span; px++) {
+        var h = hg[pz * span + px];
+        if (h <= SEA) continue;
+        var bio = BIOME_KEY[bg[pz * span + px]];
+        var tx = x0 + px - pad, tz = z0 + pz - pad;
+        var r = ihash(tx, tz, worldSeed + 131);
+        if (bio === 'forest') {
+          if (r < 0.06) placeTree(c, tx, h + 1, tz, r < 0.022 ? 'birch' : 'oak', 5 + (r < 0.03 ? 1 : 0));
+        } else if (bio === 'grass') {
+          if (r < 0.008) placeTree(c, tx, h + 1, tz, r < 0.003 ? 'birch' : 'oak', 5);
+        } else if (bio === 'desert') {
+          if (r < 0.008) placeCactus(c, tx, h + 1, tz, 1 + (r < 0.004 ? 1 : 0) + (r < 0.001 ? 1 : 0));
+        }
       }
     }
   }
 
-  function plantTree(x, y, z, h) {
-    var i, dx, dz;
-    for (i = 0; i < h; i++) setBlock(x, y + i, z, B.LOG);
+  function putInside(c, x, y, z, b) {
+    var lx = x - c.cx * CH, lz = z - c.cz * CH;
+    if (lx < 0 || lz < 0 || lx >= CH || lz >= CH || y < 0 || y >= WH) return;
+    if (c.blocks[(y * CH + lz) * CH + lx] !== B.AIR) return;
+    c.blocks[(y * CH + lz) * CH + lx] = b;
+  }
+
+  function placeTree(c, x, y, z, kind, h) {
+    var logB = kind === 'birch' ? B.BIRCH_LOG : B.LOG;
+    var leafB = kind === 'birch' ? B.BIRCH_LEAVES : B.LEAVES;
+    var i, dx, dz, dy;
+    for (i = 0; i < h; i++) putInside(c, x, y + i, z, logB);
     var top = y + h;
     for (dx = -2; dx <= 2; dx++) {
       for (dz = -2; dz <= 2; dz++) {
-        for (var dy = -2; dy <= 1; dy++) {
-          var d = Math.abs(dx) + Math.abs(dz) + Math.abs(dy);
-          if (d > 3) continue;
-          var xx = x + dx, yy = top + dy, zz = z + dz;
-          if (xx < 0 || zz < 0 || xx >= SX || zz >= SZ) continue;
-          if (yy >= SY) continue;
-          if (getBlock(xx, yy, zz) === B.AIR) setBlock(xx, yy, zz, B.LEAVES);
+        for (dy = -1; dy <= 1; dy++) {
+          if (Math.abs(dx) + Math.abs(dz) + Math.abs(dy) > 2) continue;
+          if (dx === 0 && dz === 0 && dy <= 0) continue;
+          putInside(c, x + dx, top + dy, z + dz, leafB);
         }
       }
+    }
+  }
+
+  function placeCactus(c, x, y, z, h) {
+    for (var i = 0; i < h; i++) putInside(c, x, y + i, z, B.CACTUS);
+  }
+
+  /* ---------------------------------------------------------------- 청크 스트리밍 */
+  function ensureChunk(cx, cz) {
+    var k = chunkKey(cx, cz);
+    if (!chunks[k]) {
+      chunks[k] = genChunk(cx, cz);
+      /* 이웃 청크의 경계면이 바뀔 수 있으니 다시 그리게 합니다 */
+      markDirty(cx - 1, cz); markDirty(cx + 1, cz);
+      markDirty(cx, cz - 1); markDirty(cx, cz + 1);
+    }
+    return chunks[k];
+  }
+  function markDirty(cx, cz) {
+    var c = chunks[chunkKey(cx, cz)];
+    if (c && c.built) queueBuild(c);
+  }
+  function queueBuild(c) {
+    if (!c) return;
+    c.queued = true;
+    buildQueue.push(c);
+  }
+
+  function updateChunks(px, pz) {
+    var pcx = Math.floor(px / CH), pcz = Math.floor(pz / CH);
+    var i, j;
+    for (j = pcz - LOAD_R - 1; j <= pcz + LOAD_R + 1; j++) {
+      for (i = pcx - LOAD_R - 1; i <= pcx + LOAD_R + 1; i++) ensureChunk(i, j);
+    }
+    for (j = pcz - LOAD_R; j <= pcz + LOAD_R; j++) {
+      for (i = pcx - LOAD_R; i <= pcx + LOAD_R; i++) {
+        var c = chunks[chunkKey(i, j)];
+        if (c && !c.built && !c.queued) queueBuild(c);
+      }
+    }
+    for (var k in chunks) {
+      if (!Object.prototype.hasOwnProperty.call(chunks, k)) continue;
+      var ch = chunks[k];
+      if (Math.abs(ch.cx - pcx) > KEEP_R || Math.abs(ch.cz - pcz) > KEEP_R) removeChunk(ch);
+    }
+  }
+
+  function removeChunk(c) {
+    if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
+    if (c.water) { scene.remove(c.water); c.water.geometry.dispose(); c.water = null; }
+    delete chunks[chunkKey(c.cx, c.cz)];
+  }
+
+  function processBuildQueue(maxN) {
+    var n = 0;
+    while (buildQueue.length && n < maxN) {
+      var c = buildQueue.shift();
+      c.queued = false;
+      if (!chunks[chunkKey(c.cx, c.cz)]) continue;
+      buildChunkMesh(c);
+      n++;
     }
   }
 
   function heightAt(x, z) {
-    x = clamp(Math.floor(x), 0, SX - 1);
-    z = clamp(Math.floor(z), 0, SZ - 1);
-    return heightMap[z * SX + x];
+    var c = chunks[chunkKey(Math.floor(x) >> 4, Math.floor(z) >> 4)];
+    if (!c) return terrainHeight(x, z);
+    return c.heights[(Math.floor(z) & 15) * CH + (Math.floor(x) & 15)];
   }
   function biomeAt(x, z) {
-    x = clamp(Math.floor(x), 0, SX - 1);
-    z = clamp(Math.floor(z), 0, SZ - 1);
-    return BIOME_KEY[biomeMap[z * SX + x]] || 'grass';
+    var c = chunks[chunkKey(Math.floor(x) >> 4, Math.floor(z) >> 4)];
+    if (!c) return biomeFor(x, z, terrainHeight(x, z));
+    return BIOME_KEY[c.biomes[(Math.floor(z) & 15) * CH + (Math.floor(x) & 15)]] || 'grass';
   }
 
   /* ---------------------------------------------------------------- 메싱 */
@@ -586,34 +737,35 @@
   var QUV = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
   var scene, camera, renderer, worldGroup;
-  var chunkMeshes = {};
   var matOpaque = null, matWater = null;
   var highlight = null;
 
-  function buildChunk(cx, cz) {
+  function buildChunkMesh(c) {
+    if (!c) return;
     var pos = [], nor = [], uv = [], idx = [];
     var wpos = [], wnor = [], wuv = [], widx = [];
-    var x0 = cx * CH, z0 = cz * CH;
+    var x0 = c.cx * CH, z0 = c.cz * CH;
+    c.built = true;
 
-    for (var x = x0; x < x0 + CH; x++) {
-      for (var z = z0; z < z0 + CH; z++) {
-        if (x >= SX || z >= SZ) continue;
-        for (var y = 0; y < SY; y++) {
-          var b = getBlock(x, y, z);
+    for (var lx = 0; lx < CH; lx++) {
+      for (var lz = 0; lz < CH; lz++) {
+        for (var y = 0; y < WH; y++) {
+          var b = c.blocks[(y * CH + lz) * CH + lx];
           if (!b) continue;
+          var x = x0 + lx, z = z0 + lz;
           var isWater = b === B.WATER;
-          var P = isWater ? wpos : pos, N = isWater ? wnor : nor,
+          var P2 = isWater ? wpos : pos, N = isWater ? wnor : nor,
             U = isWater ? wuv : uv, I = isWater ? widx : idx;
           for (var f = 0; f < 6; f++) {
             var F = FACES[f];
             var nb = getBlock(x + F.n[0], y + F.n[1], z + F.n[2]);
             if (isWater) { if (nb !== 0) continue; }
             else { if (nb !== 0 && nb !== B.WATER) continue; }
-            var base = P.length / 3;
+            var base = P2.length / 3;
             var tile = tileFor(b, f);
             for (var k = 0; k < 4; k++) {
               var v = F.v[k];
-              P.push(x + v[0], y + v[1], z + v[2]);
+              P2.push(x + v[0], y + v[1], z + v[2]);
               N.push(F.n[0], F.n[1], F.n[2]);
               var t = tileUV(tile, QUV[k][0], QUV[k][1]);
               U.push(t[0], t[1]);
@@ -623,7 +775,18 @@
         }
       }
     }
-    return { pos: pos, nor: nor, uv: uv, idx: idx, wpos: wpos, wnor: wnor, wuv: wuv, widx: widx };
+
+    if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
+    if (c.water) { scene.remove(c.water); c.water.geometry.dispose(); c.water = null; }
+    if (pos.length) {
+      c.mesh = new THREE.Mesh(geometryFrom(pos, nor, uv, idx), matOpaque);
+      scene.add(c.mesh);
+    }
+    if (wpos.length) {
+      c.water = new THREE.Mesh(geometryFrom(wpos, wnor, wuv, widx), matWater);
+      c.water.renderOrder = 1;
+      scene.add(c.water);
+    }
   }
 
   function geometryFrom(pos, nor, uv, idx) {
@@ -635,55 +798,20 @@
     return g;
   }
 
-  function rebuildChunk(cx, cz) {
-    var key = cx + ':' + cz;
-    var old = chunkMeshes[key];
-    if (old) {
-      scene.remove(old.solid);
-      if (old.water) scene.remove(old.water);
-      old.solid.geometry.dispose();
-      if (old.water) old.water.geometry.dispose();
-    }
-    var d = buildChunk(cx, cz);
-    var solid = new THREE.Mesh(geometryFrom(d.pos, d.nor, d.uv, d.idx), matOpaque);
-    solid.frustumCulled = true;
-    scene.add(solid);
-    var water = null;
-    if (d.wpos.length) {
-      water = new THREE.Mesh(geometryFrom(d.wpos, d.wnor, d.wuv, d.widx), matWater);
-      water.renderOrder = 1;
-      scene.add(water);
-    }
-    chunkMeshes[key] = { solid: solid, water: water };
-  }
-
-  function rebuildAllChunks() {
-    for (var key in chunkMeshes) {
-      if (!Object.prototype.hasOwnProperty.call(chunkMeshes, key)) continue;
-      var o = chunkMeshes[key];
-      scene.remove(o.solid);
-      if (o.water) scene.remove(o.water);
-      o.solid.geometry.dispose();
-      if (o.water) o.water.geometry.dispose();
-    }
-    chunkMeshes = {};
-    for (var cz = 0; cz < SZ / CH; cz++) {
-      for (var cx = 0; cx < SX / CH; cx++) rebuildChunk(cx, cz);
-    }
+  function rebuildChunkAt(cx, cz) {
+    var c = chunks[chunkKey(cx, cz)];
+    if (c) buildChunkMesh(c);
   }
 
   function touchBlock(x, y, z, b) {
-    var before = getBlock(x, y, z);
+    if (getBlock(x, y, z) === b) return;
     setBlock(x, y, z, b);
-    if (before === b) return;
-    var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
-    rebuildChunk(cx, cz);
-    /* 경계면 이웃 청크도 다시 */
-    var lx = x % CH, lz = z % CH;
-    if (lx === 0 && cx > 0) rebuildChunk(cx - 1, cz);
-    if (lx === CH - 1 && cx < SX / CH - 1) rebuildChunk(cx + 1, cz);
-    if (lz === 0 && cz > 0) rebuildChunk(cx, cz - 1);
-    if (lz === CH - 1 && cz < SZ / CH - 1) rebuildChunk(cx, cz + 1);
+    var cx = x >> 4, cz = z >> 4;
+    rebuildChunkAt(cx, cz);
+    if ((x & 15) === 0) rebuildChunkAt(cx - 1, cz);
+    if ((x & 15) === 15) rebuildChunkAt(cx + 1, cz);
+    if ((z & 15) === 0) rebuildChunkAt(cx, cz - 1);
+    if ((z & 15) === 15) rebuildChunkAt(cx, cz + 1);
   }
 
   /* ---------------------------------------------------------------- 3D 준비 */
@@ -701,7 +829,7 @@
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87c9f0);
-    scene.fog = new THREE.Fog(0x87c9f0, 26, 74);
+    scene.fog = new THREE.Fog(0x87c9f0, 26, 58);
 
     camera = new THREE.PerspectiveCamera(74, stage.clientWidth / stage.clientHeight, 0.08, 260);
     camera.rotation.order = 'YXZ';
@@ -764,10 +892,10 @@
     }
     var mat = function (c) { return new THREE.MeshLambertMaterial({ color: c }); };
     if (id === 'pickaxe') {
-      var h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.05), mat(0x6d4726));
-      h.position.set(0, -0.1, 0); handGroup.add(h);
-      var hd = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.07), mat(0x9a9a9a));
-      hd.position.set(0.08, 0.16, 0); handGroup.add(hd);
+      var h = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.44, 0.045), mat(0x6d4726));
+      h.position.set(0, -0.06, 0); handGroup.add(h);
+      var hd = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.06), mat(0x9a9a9a));
+      hd.position.set(0.06, 0.16, 0); hd.rotation.z = 0.25; handGroup.add(hd);
     } else if (id === 'sword') {
       var b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.02), mat(0xd0d0d0));
       b.position.set(0, 0.06, 0); handGroup.add(b);
@@ -839,12 +967,27 @@
     return { grass: 16, cobble: 24, log: 8, leaves: 8, dirt: 16, sand: 8, apple: 2 };
   }
 
+  function findSpawnPoint() {
+    for (var r = 0; r < 48; r += 2) {
+      for (var a = 0; a < 12; a++) {
+        var ang = a / 12 * Math.PI * 2;
+        var x = Math.round(Math.cos(ang) * r), z = Math.round(Math.sin(ang) * r);
+        var h = terrainHeight(x, z);
+        var bio = biomeFor(x, z, h);
+        if (h > SEA + 1 && h < SEA + 14 && bio !== 'ocean' && bio !== 'stone') {
+          return { x: x + 0.5, z: z + 0.5, y: h + 1.2 };
+        }
+      }
+    }
+    return { x: 0.5, z: 0.5, y: SEA + 4 };
+  }
+
   function newRun() {
-    var cx = SX / 2 | 0, cz = SZ / 2 | 0;
+    var sp = findSpawnPoint();
     return {
       state: 'menu', t: 0, wave: 0, score: 0, kills: 0, correct: 0, wrong: 0,
       hp: HEART_MAX, maxHp: HEART_MAX, level: Math.max(1, save.level || 1), xp: 0,
-      player: { x: cx + 0.5, y: heightAt(cx, cz) + 1.2, z: cz + 0.5, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: -0.12, onGround: false, inWater: false, walk: 0 },
+      player: { x: sp.x, y: sp.y, z: sp.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: -0.12, onGround: false, inWater: false, walk: 0 },
       monsters: [], drops: [], particles: [], queue: [], spawnT: 0, waveLock: 0,
       pendingReward: false, nextWave: 1, pendingMonster: null, invuln: 0, hurtT: 0,
       sel: 1, inv: defaultInv(), hotDirty: true, mining: false, mineTarget: null, mineP: 0, mined: 0,
@@ -1254,8 +1397,8 @@
   function findSpawn(minD, maxD) {
     for (var i = 0; i < 60; i++) {
       var a = Math.random() * Math.PI * 2, d = rnd(minD, maxD);
-      var x = clamp(P.x + Math.cos(a) * d, 2, SX - 2);
-      var z = clamp(P.z + Math.sin(a) * d, 2, SZ - 2);
+      var x = P.x + Math.cos(a) * d;
+      var z = P.z + Math.sin(a) * d;
       var h = heightAt(x, z);
       if (getBlock(Math.floor(x), h, Math.floor(z)) === B.WATER) continue;
       return { x: x + 0.5, y: h + 1, z: z + 0.5 };
@@ -1308,8 +1451,8 @@
     if (!m) return;
     var dx = m.mesh.position.x - P.x, dz = m.mesh.position.z - P.z;
     var d = Math.sqrt(dx * dx + dz * dz) || 1;
-    m.mesh.position.x = clamp(m.mesh.position.x + (dx / d) * 3.2, 2, SX - 2);
-    m.mesh.position.z = clamp(m.mesh.position.z + (dz / d) * 3.2, 2, SZ - 2);
+    m.mesh.position.x = m.mesh.position.x + (dx / d) * 3.2;
+    m.mesh.position.z = m.mesh.position.z + (dz / d) * 3.2;
     m.mesh.position.y = heightAt(m.mesh.position.x, m.mesh.position.z) + 1;
   }
 
@@ -1499,9 +1642,7 @@
       P.onGround = false;
     }
 
-    P.x = clamp(P.x, 1.2, SX - 1.2);
-    P.z = clamp(P.z, 1.2, SZ - 1.2);
-    if (P.y < -6) { P.y = heightAt(P.x, P.z) + 2; P.vy = 0; }
+    if (P.y < -4) { P.y = heightAt(P.x, P.z) + 2.5; P.vy = 0; }
 
     camera.position.set(P.x, P.y + 1.62, P.z);
     camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
@@ -1638,7 +1779,7 @@
     var hit = raycastVoxel(5.5);
     if (!hit) { toast('설치할 곳을 바라보세요'); return; }
     var tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
-    if (ty < 0 || ty >= SY) return;
+    if (ty < 0 || ty >= WH) return;
     if (getBlock(tx, ty, tz) !== B.AIR && getBlock(tx, ty, tz) !== B.WATER) { toast('빈 곳에만 설치할 수 있어요'); return; }
     /* 플레이어와 겹치면 안 됨 */
     if (tx === Math.floor(P.x) && tz === Math.floor(P.z) && ty >= Math.floor(P.y) && ty <= Math.floor(P.y + 1.7)) {
@@ -1811,6 +1952,16 @@
   }
 
   /* ---------------------------------------------------------------- 루프 */
+  function streamChunks() {
+    if (!R || !P) return;
+    var pcx = Math.floor(P.x / CH), pcz = Math.floor(P.z / CH);
+    if (R.lastCx !== pcx || R.lastCz !== pcz) {
+      R.lastCx = pcx; R.lastCz = pcz;
+      updateChunks(P.x, P.z);
+    }
+    processBuildQueue(buildQueue.length > 20 ? 6 : 2);
+  }
+
   function update(dt) {
     if (!R) return;
     R.dayT = (R.dayT + dt / DAY_LEN) % 1;
@@ -1821,6 +1972,7 @@
     R.t += dt;
 
     updatePlayer(dt);
+    streamChunks();
     updateMining(dt);
     updateMonsters(dt);
     updateDrops(dt);
@@ -1864,22 +2016,30 @@
     if (!texReady) { toast('월드를 준비하는 중입니다…'); return; }
 
     /* 이전 월드 정리 */
-    for (var key in chunkMeshes) {
-      if (!Object.prototype.hasOwnProperty.call(chunkMeshes, key)) continue;
-      scene.remove(chunkMeshes[key].solid);
-      if (chunkMeshes[key].water) scene.remove(chunkMeshes[key].water);
-    }
-    chunkMeshes = {};
     if (R) {
       for (var i = 0; i < R.monsters.length; i++) { scene.remove(R.monsters[i].mesh); disposeGroup(R.monsters[i].mesh); }
       for (var j = 0; j < R.drops.length; j++) scene.remove(R.drops[j].mesh);
       for (var k = 0; k < R.particles.length; k++) scene.remove(R.particles[k].mesh);
     }
+    for (var key in chunks) {
+      if (!Object.prototype.hasOwnProperty.call(chunks, key)) continue;
+      removeChunk(chunks[key]);
+    }
+    chunks = {};
+    chunkMods = {};
+    buildQueue = [];
+    worldSeed = 1 + Math.floor(Math.random() * 999999);
 
-    generateWorld();
-    rebuildAllChunks();
     R = newRun();
     P = R.player;
+    updateChunks(P.x, P.z);
+    /* 시작 지점 주변은 바로 그려서 빈 화면이 보이지 않게 */
+    for (var bq = 0; bq < 26 && buildQueue.length; bq++) {
+      var cc = buildQueue.shift();
+      cc.queued = false;
+      if (chunks[chunkKey(cc.cx, cc.cz)]) buildChunkMesh(cc);
+    }
+    P.y = heightAt(P.x, P.z) + 1.2;
     handKey = '';
     renderHandItem();
     exitSent = false;
