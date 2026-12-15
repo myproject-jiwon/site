@@ -728,6 +728,9 @@
     buildHand();
     buildClouds();
 
+    /* 디버그 훅 (개발 확인용) */
+    window.__mcDebug = { scene: scene, camera: camera, renderer: renderer, atlas: atlasTex, matOpaque: matOpaque, matWater: matWater, hemi: hemiLight, sun: sunLight };
+
     window.addEventListener('resize', onResize);
     onResize();
   }
