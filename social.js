@@ -418,7 +418,7 @@
         img.onload = function () {
           g.imageSmoothingEnabled = false;
           g.clearRect(tx, ty, TPX, TPX);
-          g.drawImage(img, 0, 0, TPX, TPX);
+          g.drawImage(img, 0, 0, img.width, img.height, tx, ty, TPX, TPX);
           finish();
         };
         img.onerror = function () {
