@@ -675,18 +675,20 @@
     greatsword: {
       id: 'greatsword', name: '룬 대검', icon: '⚔️', color: '#ffcf6b',
       desc: '전방 부채꼴을 크게 베어낸다. 적을 밀쳐낸다.',
-      evoName: '심연의 대검', evoRelic: 'iron', evoDesc: '360° 회전 참격 + 충격파. 피해 50% 증가.',
+      evoName: '심연의 대검', evoRelic: 'iron', evoDesc: '360° 회전 참격 + 충격파. 피해 30% 증가.',
       stats: function (lv, awk) {
         return {
-          cd: (0.92 - 0.075 * (lv - 1)) * (awk ? 0.72 : 1),
-          dmg: (17 + 6.5 * (lv - 1)) * (awk ? 1.5 : 1),
-          radius: (98 + 9 * (lv - 1)) * (awk ? 1.12 : 1),
+          cd: (0.94 - 0.055 * (lv - 1)) * (awk ? 0.85 : 1),
+          dmg: (17 + 4.5 * (lv - 1)) * (awk ? 1.3 : 1),
+          radius: (98 + 6.5 * (lv - 1)) * (awk ? 1.06 : 1),
           arc: awk ? TAU : 1.95,
-          knock: awk ? 165 : 105,
+          knock: awk ? 135 : 105,
           crit: 0.06
         };
       }
     },
+
+
     missile: {
       id: 'missile', name: '비전 미사일', icon: '🔮', color: '#8b7bff',
       desc: '가장 가까운 적을 추적하는 마법탄.',
