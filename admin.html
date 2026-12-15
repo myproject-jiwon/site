@@ -79,7 +79,7 @@
   </section>
 
   <footer class="adm-footer">
-    과목 선택 화면(<a href="index.html">index.html</a>)의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="math.html">수학 · 아르카나 게이트</a> · <a href="social.html">사회 · 항로 수호대</a> · <a href="korean.html">국어 · 문장 수호대</a><br />
+    과목 선택 화면(<a href="index.html">index.html</a>)의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="math.html">수학 · 아르카나 게이트</a> · <a href="social.html">사회 · 블록 월드</a> · <a href="korean.html">국어 · 문장 수호대</a><br />
     문제 기록은 학생 기기별로 쌓입니다. 하트비트가 20초 넘게 끊기면 접속 목록에서 빠집니다.
   </footer>
 </div>
@@ -759,8 +759,8 @@
       '<div class="modal-head"><h2>스탯 수정 · 올려주기</h2>' +
       '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') +
       ' · ' + subjectLabel(player) + '</p></div>' +
-      fieldHtml('player-edit-level', (subj === 'social' ? '선장 레벨' : (subj === 'korean' ? '수호대 레벨' : '레벨')) + ' (1–999)', level, 1, 999, 1, [1, 5, 10]) +
-      fieldHtml('player-edit-gold', (subj === 'social' ? '금화' : (subj === 'korean' ? '별가루' : '골드')) + ' (0–2,147,483,647)', gold, 0, 2147483647, 1, [100, 500, 1000]) +
+      fieldHtml('player-edit-level', (subj === 'social' ? '탐험가 레벨' : (subj === 'korean' ? '수호대 레벨' : '레벨')) + ' (1–999)', level, 1, 999, 1, [1, 5, 10]) +
+      fieldHtml('player-edit-gold', (subj === 'social' ? '에메랄드' : (subj === 'korean' ? '별가루' : '골드')) + ' (0–2,147,483,647)', gold, 0, 2147483647, 1, [100, 500, 1000]) +
       fieldHtml('player-edit-score', '점수 (현재 판)', score, 0, 2147483647, 1, [1000, 5000]) +
       fieldHtml('player-edit-best', '최고 점수', bestScore, 0, 2147483647, 1, [1000, 5000]) +
       fieldHtml('player-edit-kills', '처치(격퇴) 수', kills, 0, 100000000, 1, [10, 50, 100]) +

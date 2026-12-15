@@ -138,29 +138,33 @@ body.hub {
 .hub-card.math:hover { border-color: rgba(232, 194, 104, 0.5); }
 .hub-card.math .hc-tag, .hub-card.math .hc-go { color: #e8c268; }
 
-/* 사회 카드 — 밝은 바다 */
+/* 사회 카드 — 블록 월드(잔디·흙) */
 .hub-card.social {
   background:
-    radial-gradient(420px 260px at 10% 0%, rgba(255, 255, 255, 0.28), transparent 65%),
-    linear-gradient(160deg, #35b4dd 0%, #1c8ec2 55%, #12628f 100%);
-  border-color: rgba(255, 255, 255, 0.3);
-  box-shadow: 0 22px 44px -30px rgba(53, 180, 221, 0.6);
-  color: #06283a;
+    radial-gradient(420px 260px at 10% 0%, rgba(255, 255, 255, 0.26), transparent 65%),
+    linear-gradient(160deg, #7cc04f 0%, #57932f 56%, #8a5a34 100%);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: 0 22px 44px -30px rgba(124, 192, 79, 0.65);
+  color: #16280b;
 }
-.hub-card.social:hover { border-color: rgba(255, 255, 255, 0.6); }
-.hub-card.social .hc-tag { color: rgba(6, 40, 58, 0.66); }
-.hub-card.social .hc-go { color: #04222f; }
-.hub-card.social .hc-list li { border-color: rgba(6, 40, 58, 0.24); background: rgba(255, 255, 255, 0.22); color: #06283a; }
+.hub-card.social:hover { border-color: rgba(255, 255, 255, 0.62); }
+.hub-card.social .hc-tag { color: rgba(22, 40, 11, 0.68); }
+.hub-card.social .hc-go { color: #0f1f07; }
+.hub-card.social .hc-list li { border-color: rgba(22, 40, 11, 0.26); background: rgba(255, 255, 255, 0.26); color: #16280b; }
 
-/* 밝은 카드 위 파도 결 — 장식 */
+/* 잔디 카드 위 블록 격자 — 장식 */
 .hub-card.social::after {
   content: '';
   position: absolute;
-  inset: auto -20% -40% -20%;
-  height: 150px;
-  background-image: repeating-radial-gradient(ellipse at 50% 100%, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 26px);
-  opacity: 0.5;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.1) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.1) 2px, transparent 2px);
+  background-size: 26px 26px;
+  opacity: 0.6;
   pointer-events: none;
+  mask-image: linear-gradient(180deg, transparent 40%, #000 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 40%, #000 100%);
 }
 
 /* 국어 카드 — 따뜻한 종이 숲 */

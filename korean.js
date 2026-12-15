@@ -15,6 +15,12 @@
   var QUIZ_TIME = 45;
   var COMBO_CAP = 30;
 
+  /* 연타 손맛 — 누를수록 발사 쿨다운이 짧아집니다. */
+  var TAP_CD_MAX = 0.30;   // 천천히 누를 때
+  var TAP_CD_MIN = 0.048;  // 빠르게 연타할 때 (48ms)
+  var CHAIN_MAX = 22;      // 연타 단계 상한
+  var GAUGE_TAPS = 18;     // 이만큼 연타하면 문장 게이지가 가득 참
+
   var PROFILE_KEY = 'korean_profile_v1';
   var SAVE_KEY = 'korean_save_v1';
   var STATS_KEY = 'korean_stats_v1';
@@ -153,7 +159,10 @@
     return {
       setOn: function (v) { on = !!v; save.mute = !on; persist(); updateMute(); },
       getOn: function () { return on; },
-      shot: function () { tone('triangle', 720, 520, 0.08, 0.06); },
+      shot: function (chain) {
+        var p = 660 + Math.min(22, chain || 0) * 16;
+        tone('triangle', p, p * 0.7, 0.07, 0.055);
+      },
       pop: function () { tone('sine', 420, 240, 0.12, 0.1); },
       kill: function () { tone('sine', 780, 1180, 0.1, 0.075); },
       hurt: function () { tone('sawtooth', 220, 110, 0.22, 0.1); },
@@ -318,8 +327,9 @@
     return {
       state: 'menu', t: 0, wave: 0, score: 0, kills: 0, combo: 0, comboBest: 0,
       correct: 0, wrong: 0, hp: 110, maxHp: 110, atk: 1, rate: 1, comboPower: 1,
-      hero: { x: W / 2, y: H - 100, r: 34, fireCd: 0, tapCd: 0, hurt: 0, bob: 0 },
+      hero: { x: W / 2, y: H - 100, r: 34, fireCd: 0, hurt: 0, bob: 0, aim: -Math.PI / 2, lastPressT: -9, chain: 0, recoil: 0 },
       monsters: [], shots: [], fx: [], queue: [], spawnT: 0.5,
+      gauge: 0, gaugeFlash: 0,
       shake: 0, gotCorrect: false, cardsTaken: []
     };
   }
@@ -719,17 +729,15 @@
     var h = R.hero;
     h.bob += dt;
     if (h.fireCd > 0) h.fireCd -= dt;
-    if (h.tapCd > 0) h.tapCd -= dt;
     if (h.hurt > 0) h.hurt -= dt;
+    if (h.recoil > 0) h.recoil = Math.max(0, h.recoil - dt * 7);
     if (R.shake > 0) R.shake = Math.max(0, R.shake - dt * 2.4);
+    if (R.gaugeFlash > 0) R.gaugeFlash = Math.max(0, R.gaugeFlash - dt * 3);
 
-    /* 자동 카드 공격 */
-    var near = nearestMonster(h.x, h.y, 1200);
-    if (near && h.fireCd <= 0) {
-      h.fireCd = 0.62 / R.rate;
-      h.aim = Math.atan2(near.y - h.y, near.x - h.x);
-      fireShot(h.x, h.y - 12, near.x, near.y, shotDamage(), 0);
-      Sound.shot();
+    /* 연타가 끊기면 속도 단계가 서서히 풀립니다. */
+    if (h.lastPressT >= 0 && R.t - h.lastPressT > 0.5 && h.chain > 0) {
+      h.chain = Math.max(0, h.chain - dt * 34);
+      if (h.chain < 0.5) h.chain = 0;
     }
 
     /* 스폰 */
@@ -871,16 +879,58 @@
     updateHud();
   }
 
-  /* 탭·클릭 — 완성 타격 */
-  function tapAttack(tx, ty) {
+  /* 스페이스 연타 · 화면 탭 공격.
+     누를 때마다 카드가 날아가고, 빠르게 누를수록 쿨다운이 48ms까지 줄어듭니다. */
+  function chainCooldown() {
+    var step = (TAP_CD_MAX - TAP_CD_MIN) / CHAIN_MAX;
+    var cd = TAP_CD_MAX - Math.min(CHAIN_MAX, R.hero.chain) * step;
+    return Math.max(TAP_CD_MIN, cd) / Math.max(1, R.rate);
+  }
+  function tapSpeed() {
+    if (!R) return 1;
+    return Math.max(1, TAP_CD_MAX / chainCooldown());
+  }
+
+  function pressAttack(tx, ty) {
     if (!R || R.state !== 'play') return;
     var h = R.hero;
-    if (h.tapCd > 0) return;
-    h.tapCd = 0.85;
-    h.aim = Math.atan2(ty - h.y, tx - h.x);
-    fireShot(h.x, h.y - 12, tx, ty, shotDamage() * 2.6, 46);
-    Sound.pop();
+    if (h.fireCd > 0) return;
+    var gap = R.t - (h.lastPressT >= 0 ? h.lastPressT : -9);
+    h.chain = gap < 0.55 ? Math.min(CHAIN_MAX, h.chain + 1) : 1;
+    h.lastPressT = R.t;
+    h.fireCd = chainCooldown();
+    h.recoil = 1;
+
+    var txx, tyy;
+    if (typeof tx === 'number') { txx = tx; tyy = ty; }
+    else {
+      var near = nearestMonster(h.x, h.y, 1500);
+      if (near) { txx = near.x; tyy = near.y; }
+      else { txx = h.x; tyy = -60; }
+    }
+    h.aim = Math.atan2(tyy - h.y, txx - h.x);
+    var mx = h.x + Math.cos(h.aim) * 20, my = h.y - 12 + Math.sin(h.aim) * 20;
+    fireShot(mx, my, txx, tyy, shotDamage(), 0);
+    addFx(mx, my, '#fff6d8', 4);
+    Sound.shot(h.chain);
+
+    R.gauge = Math.min(1, R.gauge + 1 / GAUGE_TAPS);
+    if (R.gauge >= 1) { R.gauge = 0; R.gaugeFlash = 1; completeStrike(txx, tyy); }
     updateHud();
+  }
+
+  /* 게이지가 가득 차면 3갈래 ‘문장 완성 타격’ */
+  function completeStrike(tx, ty) {
+    var h = R.hero;
+    var base = Math.atan2(ty - h.y, tx - h.x);
+    for (var i = -1; i <= 1; i++) {
+      var a = base + i * 0.34;
+      fireShot(h.x, h.y - 12, h.x + Math.cos(a) * 600, h.y - 12 + Math.sin(a) * 600, shotDamage() * 2.1, 46);
+    }
+    R.shake = 1;
+    addFx(h.x, h.y - 12, '#f6b64a', 22);
+    Sound.pop();
+    toast('문장 완성! 3갈래 타격이 터졌어요');
   }
 
   function addFx(x, y, color, n) {
@@ -1035,6 +1085,8 @@
     var bob = Math.sin(h.bob * 2.6) * 3;
     ctx.save();
     ctx.translate(h.x + (R.shake ? rnd(-R.shake * 5, R.shake * 5) : 0), h.y + bob);
+    var rec = h.recoil || 0;
+    if (rec > 0.02) ctx.scale(1 + rec * 0.06, 1 - rec * 0.05);
 
     /* 그림자 */
     ctx.beginPath();
@@ -1106,6 +1158,17 @@
     ctx.quadraticCurveTo(9, -47, 0, -45);
     ctx.fillStyle = '#6f9e4a';
     ctx.fill();
+
+    /* 연타 반동 — 손끝 섬광 */
+    if (rec > 0.05) {
+      var fa = (h.aim || -Math.PI / 2);
+      ctx.globalAlpha = Math.min(1, rec);
+      ctx.beginPath();
+      ctx.arc(Math.cos(fa) * 34, -12 + Math.sin(fa) * 34, 6 + rec * 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff3c0';
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
 
     ctx.restore();
   }
@@ -1239,6 +1302,17 @@
     $('kh-score').textContent = fmt(R.score);
     $('kh-kills').textContent = fmt(R.kills);
     $('kh-wave').textContent = '웨이브 ' + Math.max(1, R.wave) + ' / ' + TOTAL_WAVES;
+    var sp = $('kh-speed');
+    if (sp) sp.textContent = '×' + tapSpeed().toFixed(1);
+    var gfill = $('kh-gauge-fill');
+    if (gfill) {
+      gfill.style.width = (clamp(R.gauge, 0, 1) * 100) + '%';
+      var gbox = gfill.parentNode;
+      if (gbox) {
+        if (R.gaugeFlash > 0) gbox.classList.add('full');
+        else gbox.classList.remove('full');
+      }
+    }
     var combo = $('kh-combo');
     combo.querySelector('b').textContent = R.combo;
     if (R.combo >= 10) combo.classList.add('hot'); else combo.classList.remove('hot');
@@ -1387,6 +1461,12 @@
         }
         return;
       }
+      if (k === ' ' || k === 'Spacebar' || ev.code === 'Space') {
+        ev.preventDefault();
+        if (ev.repeat) return; /* OS 반복 키는 무시하고 직접 누른 만큼만 나가게 */
+        pressAttack();
+        return;
+      }
       var tag = (ev.target && ev.target.tagName) || '';
       if (k === 'Enter' && tag !== 'INPUT' && tag !== 'SELECT' &&
           $('kresult') && !$('kresult').classList.contains('hidden')) startRun();
@@ -1395,11 +1475,17 @@
     function tap(ev) {
       if (!R || R.state !== 'play') return;
       var p = canvasPos(ev);
-      tapAttack(p.x, p.y);
+      pressAttack(p.x, p.y);
       if (ev.preventDefault) ev.preventDefault();
     }
     canvas.addEventListener('mousedown', tap);
     canvas.addEventListener('touchstart', tap, { passive: false });
+
+    var atk = $('kh-attack');
+    if (atk) {
+      atk.addEventListener('mousedown', function (ev) { ev.preventDefault(); pressAttack(); });
+      atk.addEventListener('touchstart', function (ev) { ev.preventDefault(); pressAttack(); }, { passive: false });
+    }
 
     $('kh-mute').addEventListener('click', function () { Sound.setOn(!Sound.getOn()); });
     $('kh-pause').addEventListener('click', openPause);
