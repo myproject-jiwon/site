@@ -217,7 +217,7 @@ body.mc {
 .mc-banner {
   position: absolute;
   left: 50%;
-  top: 32%;
+  top: 30%;
   transform: translate(-50%, -50%);
   text-align: center;
   font-size: clamp(20px, 3.6vw, 34px);
@@ -225,6 +225,57 @@ body.mc {
   text-shadow: 3px 3px 0 #000, 0 0 22px rgba(0, 0, 0, 0.7);
   pointer-events: none;
   animation: bannerIn 0.22s steps(3, end);
+}
+
+/* 크로스헤어 */
+.mc-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+.mc-cross i {
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75);
+}
+.mc-cross i:first-child { left: 10px; top: 0; width: 2px; height: 22px; }
+.mc-cross i:last-child { top: 10px; left: 0; height: 2px; width: 22px; }
+
+/* 채굴 진행 바 */
+.mc-mining {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 22px);
+  width: 84px;
+  height: 7px;
+  margin-left: -42px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 2px solid #0b0b0b;
+  opacity: 0;
+  transition: opacity 0.12s linear;
+  pointer-events: none;
+}
+.mc-mining i { display: block; height: 100%; width: 0; background: linear-gradient(180deg, #e8e8e8, #9a9a9a); }
+
+/* 시점 고정 안내 */
+.mc-lockhint {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  padding: 5px 12px;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+  white-space: nowrap;
 }
 .mc-banner small { display: block; font-size: 12px; color: #ffe9a8; margin-top: 6px; text-shadow: 2px 2px 0 #000; }
 @keyframes bannerIn { from { opacity: 0; transform: translate(-50%, -44%) scale(1.08); } }
@@ -249,7 +300,7 @@ body.mc {
 .mc-hint {
   position: absolute;
   left: 50%;
-  bottom: 76px;
+  bottom: 102px;
   transform: translateX(-50%);
   font-size: 9.5px;
   color: rgba(255, 255, 255, 0.72);
@@ -311,6 +362,7 @@ body.mc {
 }
 .mc-act i { font-style: normal; font-size: 20px; line-height: 1; }
 .mc-act.place { background: #7c7c7c; }
+.mc-act.jump { background: #6f8a5a; }
 .mc-act:active, .mc-act.on {
   border-top-color: var(--stone-dd);
   border-left-color: var(--stone-dd);
@@ -807,6 +859,7 @@ body.mc {
   .mc-act { width: 58px; height: 58px; font-size: 8.5px; }
   .mc-act i { font-size: 17px; }
   .mc-toast { bottom: 118px; font-size: 10.5px; }
+  .mc-hint { bottom: 92px; font-size: 8.5px; }
   .vq-choices { grid-template-columns: 1fr; }
   .vq-choices.ox { grid-template-columns: 1fr 1fr; }
   .vr-cards { grid-template-columns: 1fr; }

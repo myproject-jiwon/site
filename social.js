@@ -1,40 +1,19 @@
 /* ==========================================================================
-   블록 월드 — 6학년 2학기 사회 · 마인크래프트풍 블록 탐험
-   - 16px 픽셀 텍스처로 만든 블록 세계(초원·숲·사막·설원·돌산·바다)
-   - 곡괭이로 블록을 캐고(금이 가며 부서짐) 블록을 설치
-   - 낮/밤 순환, 크리퍼·좀비·스켈레톤·엔더맨과 조우하면 사회 문제 출제
-   - 정답이면 한 방 처치 + 에메랄드/경험치 드롭, 오답이면 하트 피해
+   블록 월드 3D — 6학년 2학기 사회 · 마인크래프트풍 복셀 1인칭 탐험
+   - Three.js(CDN) 로 16×16 픽셀 텍스처를 입힌 복셀 월드(초원·숲·사막·설원·돌산)
+   - Pointer Lock 1인칭 시점 + WASD/점프/채굴/설치, 모바일은 드래그 시점 + 조이스틱
+   - 블록으로 만든 크리퍼·좀비·스켈레톤·엔더맨과 조우하면 6-2 사회 문제
    ========================================================================== */
 (function () {
   'use strict';
 
-  /* ---------------------------------------------------------------- 기본 상수 */
-  var W = 1120, H = 700;            // 화면(무대) 크기
-  var TILE = 48;                    // 블록 한 칸
-  var COLS = 44, ROWS = 30;         // 월드 크기 (블록 수)
-  var WORLD_W = COLS * TILE, WORLD_H = ROWS * TILE;
-  var TOTAL_WAVES = 6;
-  var QUIZ_TIME = 60;
-  var DAY_LEN = 210;                // 하루(낮+밤) 길이, 초
-  var HEART_MAX = 10;               // 픽셀 하트 10칸
-  var REACH = TILE * 2.2;
-
-  var BANK = window.SocialBank;
-  var SYNC = window.ArcanaSync || null;
-  var HEARTBEAT_MS = 8000;
-  var ADMIN_POLL_MS = 12000;
-
-  var PROFILE_KEY = 'voyage_profile_v1';
-  var SAVE_KEY = 'voyage_save_v1';
-  var STATS_KEY = 'voyage_stats_v1';
-
-  var canvas, ctx, worldCv, worldCtx, nightCv, nightCtx;
-
+  /* ---------------------------------------------------------------- 기본 */
+  var THREE = window.THREE;
   function $(id) { return document.getElementById(id); }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function rint(a, b) { return Math.floor(a + Math.random() * (b - a + 1)); }
-  function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
+  function dist2(ax, az, bx, bz) { var dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
   function fmt(n) { return Math.round(n).toLocaleString('ko-KR'); }
   function shuffle(arr) {
     var a = arr.slice();
@@ -49,15 +28,52 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function hash2(x, y, s) {
-    var n = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453;
-    return n - Math.floor(n);
-  }
   function makeCanvas(w, h) {
     var c = document.createElement('canvas');
     c.width = w; c.height = h;
     return c;
   }
+  function hash2(x, z, s) {
+    var n = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
+
+  var SYNC = window.ArcanaSync || null;
+  var BANK = window.SocialBank;
+  var TOTAL_WAVES = 6;
+  var QUIZ_TIME = 60;
+  var DAY_LEN = 240;
+  var HEART_MAX = 10;
+
+  /* 월드 */
+  var SX = 64, SZ = 64, SY = 34, SEA = 7, CH = 16;
+  var B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, COBBLE: 4, LOG: 5, LEAVES: 6, SAND: 7, WATER: 8, ORE_E: 9, ORE_D: 10, SNOW: 11, BEDROCK: 12 };
+
+  var blocks = new Uint8Array(SX * SY * SZ);
+  var heightMap = new Int16Array(SX * SZ);
+  var biomeMap = new Uint8Array(SX * SZ);
+
+  var BIOMES = {
+    grass: { name: '초원', climate: '온대 기후', icon: '🌳' },
+    forest: { name: '숲', climate: '온대 기후', icon: '🌲' },
+    desert: { name: '사막', climate: '건조 기후', icon: '🏜️' },
+    snow: { name: '설원', climate: '한대 기후', icon: '❄️' },
+    stone: { name: '돌산', climate: '고산 지대', icon: '⛰️' },
+    ocean: { name: '바다', climate: '해양', icon: '🌊' }
+  };
+  var BIOME_ID = { grass: 0, forest: 1, desert: 2, snow: 3, stone: 4, ocean: 5 };
+  var BIOME_KEY = ['grass', 'forest', 'desert', 'snow', 'stone', 'ocean'];
+
+  function bidx(x, y, z) { return (y * SZ + z) * SX + x; }
+  function getBlock(x, y, z) {
+    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return 0;
+    return blocks[bidx(x, y, z)];
+  }
+  function setBlock(x, y, z, b) {
+    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return;
+    blocks[bidx(x, y, z)] = b;
+  }
+  function isSolid(b) { return b !== 0 && b !== B.WATER; }
 
   /* ---------------------------------------------------------------- 저장 */
   var save = { gold: 0, level: 1, mute: false, best: { score: 0, kills: 0, waves: 0 } };
@@ -67,6 +83,9 @@
     bestScore: 0, bestLevel: 1, bestKills: 0, runs: 0, lastScore: 0, firstSeen: 0
   };
   var menuUnit = 'social';
+  var PROFILE_KEY = 'voyage_profile_v1';
+  var SAVE_KEY = 'voyage_save_v1';
+  var STATS_KEY = 'voyage_stats_v1';
 
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { } }
@@ -143,7 +162,7 @@
       try {
         actx = new AC();
         master = actx.createGain();
-        master.gain.value = 0.26;
+        master.gain.value = 0.24;
         master.connect(actx.destination);
       } catch (e) { actx = null; }
       return actx;
@@ -167,21 +186,21 @@
     return {
       setOn: function (v) { on = !!v; save.mute = !on; persist(); updateMute(); },
       getOn: function () { return on; },
-      dig: function () { tone('square', 190, 130, 0.05, 0.05); },
-      break: function () { tone('square', 260, 90, 0.13, 0.075); tone('triangle', 150, 70, 0.16, 0.06, 0.03); },
-      place: function () { tone('square', 230, 300, 0.06, 0.06); },
-      step: function () { tone('triangle', 120, 90, 0.03, 0.025); },
-      pop: function () { tone('sine', 520, 780, 0.08, 0.07); },
-      coin: function () { tone('sine', 880, 1320, 0.09, 0.07); tone('sine', 1320, 1560, 0.1, 0.05, 0.08); },
-      hurt: function () { tone('sawtooth', 210, 90, 0.24, 0.1); },
-      hiss: function () { tone('square', 900, 1400, 0.35, 0.04); tone('square', 1200, 700, 0.35, 0.03, 0.02); },
-      boom: function () { tone('sawtooth', 130, 40, 0.5, 0.13); tone('square', 90, 30, 0.45, 0.08, 0.02); },
-      arrow: function () { tone('triangle', 700, 320, 0.07, 0.05); },
-      lvup: function () { tone('sine', 660, 880, 0.1, 0.08); tone('sine', 880, 1180, 0.12, 0.07, 0.08); tone('sine', 1180, 1480, 0.14, 0.06, 0.18); },
-      ok: function () { tone('sine', 640, 960, 0.12, 0.09); tone('sine', 960, 1280, 0.14, 0.07, 0.09); },
-      no: function () { tone('square', 300, 150, 0.22, 0.08); },
-      wave: function () { tone('sine', 520, 780, 0.16, 0.08); tone('sine', 780, 1040, 0.2, 0.07, 0.12); },
-      lose: function () { tone('sawtooth', 300, 80, 0.7, 0.11); }
+      dig: function () { tone('square', 190, 130, 0.05, 0.045); },
+      breakB: function () { tone('square', 260, 90, 0.13, 0.07); tone('triangle', 150, 70, 0.16, 0.05, 0.03); },
+      place: function () { tone('square', 230, 300, 0.06, 0.055); },
+      step: function () { tone('triangle', 110, 85, 0.03, 0.02); },
+      pop: function () { tone('sine', 520, 780, 0.08, 0.06); },
+      coin: function () { tone('sine', 880, 1320, 0.09, 0.06); tone('sine', 1320, 1560, 0.1, 0.045, 0.08); },
+      hurt: function () { tone('sawtooth', 210, 90, 0.24, 0.09); },
+      hiss: function () { tone('square', 900, 1400, 0.32, 0.03); },
+      boom: function () { tone('sawtooth', 130, 40, 0.5, 0.12); tone('square', 90, 30, 0.45, 0.07, 0.02); },
+      arrow: function () { tone('triangle', 700, 320, 0.07, 0.045); },
+      lvup: function () { tone('sine', 660, 880, 0.1, 0.07); tone('sine', 880, 1180, 0.12, 0.06, 0.08); tone('sine', 1180, 1480, 0.14, 0.05, 0.18); },
+      ok: function () { tone('sine', 640, 960, 0.12, 0.08); tone('sine', 960, 1280, 0.14, 0.06, 0.09); },
+      no: function () { tone('square', 300, 150, 0.22, 0.07); },
+      wave: function () { tone('sine', 520, 780, 0.16, 0.07); tone('sine', 780, 1040, 0.2, 0.06, 0.12); },
+      lose: function () { tone('sawtooth', 300, 80, 0.7, 0.1); }
     };
   })();
 
@@ -201,7 +220,6 @@
     var u = BANK.unitById(menuUnit);
     return u ? { id: u.id, name: u.no + '. ' + u.name } : { id: 'social', name: '사회 전체 단원' };
   }
-
   function isLive(st) { return st === 'play' || st === 'quiz' || st === 'reward' || st === 'pause'; }
 
   function currentRecord() {
@@ -258,32 +276,25 @@
     if (!SYNC.config().configured) { setBadge('local'); return; }
     SYNC.upsertPlayer(rec).then(function () { setBadge('ok'); }, function () { setBadge('error'); });
   }
-
   function schedulePublish(ms) {
     if (pubTimer) clearTimeout(pubTimer);
     pubTimer = setTimeout(function () { pubTimer = null; publish(); }, ms || 1000);
   }
-
   function logEvent(type, details) {
     if (!SYNC || !profile.name) return;
     try { SYNC.logEvent(profile.name, profile.group, type, details).then(null, function () { }); } catch (e) { }
   }
-
   function logQuiz(prob, chosen, firstTry) {
     if (!SYNC || !profile.name) return;
     try {
       SYNC.logQuiz({
         playerId: pidSocial(), name: profile.name, classCode: profile.group,
-        subject: 'social',
-        unit: prob.unit,
-        question: probText(prob),
-        chosen: chosen || '',
-        correct: probCorrectText(prob),
-        firstTry: !!firstTry
+        subject: 'social', unit: prob.unit,
+        question: probText(prob), chosen: chosen || '',
+        correct: probCorrectText(prob), firstTry: !!firstTry
       }).then(null, function () { });
     } catch (e) { }
   }
-
   function pullAdmin() {
     if (!SYNC || !SYNC.config().configured || adminPollBusy || typeof SYNC.getPlayerControl !== 'function') return;
     adminPollBusy = true;
@@ -303,8 +314,6 @@
         var boosted = Math.max(control.score || 0, control.bestScore || 0);
         if (boosted > progress.bestScore) progress.bestScore = boosted;
         if (boosted > progress.lastScore) progress.lastScore = boosted;
-        if (control.bestLevel > progress.bestLevel) progress.bestLevel = control.bestLevel;
-        if (control.bestKills > progress.bestKills) progress.bestKills = control.bestKills;
         saveProgress();
         updateHud();
         updateRecordLine();
@@ -312,7 +321,6 @@
       }
     }, function () { }).then(function () { adminPollBusy = false; }, function () { adminPollBusy = false; });
   }
-
   function sendExit() {
     if (exitSent || !SYNC || !profile.name) return;
     if (!R || !isLive(R.state)) return;
@@ -325,628 +333,520 @@
     try { SYNC.endPlayer(rec).then(null, function () { }); } catch (e) { }
   }
 
-  /* ---------------------------------------------------------------- 블록 정의 */
-  var BLOCK = {
-    grass: { solid: false, hard: 0.34, drop: 'dirt', to: 'dirt', name: '잔디 블록' },
-    dirt: { solid: false, hard: 0.32, drop: 'dirt', to: 'cave', name: '흙' },
-    sand: { solid: false, hard: 0.28, drop: 'sand', to: 'cave', name: '모래' },
-    snow: { solid: false, hard: 0.26, drop: 'snow', to: 'dirt', name: '눈' },
-    cave: { solid: false, hard: 0, drop: null, name: '동굴 바닥' },
-    log: { solid: true, hard: 0.55, drop: 'log', to: 'grass', name: '원목' },
-    tree: { solid: true, hard: 0.6, drop: 'log', to: 'grass', name: '나무' },
-    leaves: { solid: true, hard: 0.24, drop: 'leaves', to: 'cave', name: '나뭇잎' },
-    stone: { solid: true, hard: 0.95, drop: 'cobble', to: 'cave', name: '돌' },
-    cobble: { solid: true, hard: 0.75, drop: 'cobble', to: 'cave', name: '조약돌' },
-    ore_emerald: { solid: true, hard: 1.15, drop: 'emerald', to: 'cave', name: '에메랄드 원석' },
-    ore_diamond: { solid: true, hard: 1.4, drop: 'diamond', to: 'cave', name: '다이아몬드 원석' },
-    water: { solid: true, hard: 0, drop: null, name: '물' },
-    bedrock: { solid: true, hard: 0, drop: null, name: '기반암' },
-    torch: { solid: false, hard: 0.08, drop: 'torch', to: 'grass', name: '횃불' }
-  };
-
   /* ---------------------------------------------------------------- 텍스처 */
-  var TEX = {};
-
-  function texFrom(fn) {
-    var c = makeCanvas(16, 16), g = c.getContext('2d');
-    for (var y = 0; y < 16; y++) {
-      for (var x = 0; x < 16; x++) {
-        var col = fn(x, y);
-        if (!col) continue;
-        g.fillStyle = col;
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-    return c;
-  }
-  function pix(g, x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
-
-  /* 원석·돌 공통 바탕 픽셀 */
-  function stonePixel(x, y) {
-    var r = hash2(x, y, 17);
-    if (r < 0.08) return '#6a6a6a';
-    if (r < 0.45) return '#7f7f7f';
-    if (r < 0.85) return '#8e8e8e';
-    return '#9d9d9d';
-  }
-
-  function buildTextures() {
-    /* 잔디 */
-    TEX.grass = texFrom(function (x, y) {
-      var r = hash2(x, y, 3);
-      if (r < 0.1) return '#41772a';
-      if (r < 0.5) return '#59a336';
-      if (r < 0.86) return '#68b642';
-      return '#7cc94f';
-    });
-    (function () {
-      var g = TEX.grass.getContext('2d');
-      var tufts = [[2, 3], [7, 8], [11, 4], [5, 12], [13, 10]];
-      for (var i = 0; i < tufts.length; i++) {
-        pix(g, tufts[i][0], tufts[i][1], 1, 2, '#3f7a24');
-        pix(g, tufts[i][0] + 1, tufts[i][1], 1, 1, '#8ad35c');
-      }
-    })();
-
-    /* 흙 */
-    TEX.dirt = texFrom(function (x, y) {
-      var r = hash2(x, y, 7);
-      if (r < 0.12) return '#5e3c21';
-      if (r < 0.5) return '#7a4f2c';
-      if (r < 0.85) return '#8a5a34';
-      return '#96653c';
-    });
-
-    /* 모래 */
-    TEX.sand = texFrom(function (x, y) {
-      var r = hash2(x, y, 11);
-      if (r < 0.1) return '#c9b478';
-      if (r < 0.55) return '#e3d39b';
-      if (r < 0.9) return '#eddfab';
-      return '#f5ebc6';
-    });
-
-    /* 눈 */
-    TEX.snow = texFrom(function (x, y) {
-      var r = hash2(x, y, 13);
-      if (r < 0.1) return '#bfd2e6';
-      if (r < 0.45) return '#dbe8f4';
-      if (r < 0.82) return '#eef5fc';
-      return '#ffffff';
-    });
-
-    /* 돌 */
-    TEX.stone = texFrom(stonePixel);
-
-    /* 조약돌 */
-    TEX.cobble = texFrom(function (x, y) {
-      var cx = Math.floor(x / 5), cy = Math.floor(y / 5);
-      var edge = (x % 5 === 0) || (y % 5 === 0);
-      var r = hash2(cx, cy, 23);
-      if (edge) return '#4f4f4f';
-      if (r < 0.3) return '#7a7a7a';
-      if (r < 0.7) return '#8f8f8f';
-      return '#a4a4a4';
-    });
-
-    /* 원목 */
-    TEX.log = texFrom(function (x, y) {
-      var n = hash2(x, y, 29);
-      var col;
-      if (n < 0.14) col = '#4f351d';
-      else if (n < 0.5) col = '#6d4726';
-      else if (n < 0.85) col = '#85562e';
-      else col = '#96653a';
-      /* 나뭇결 — 폭이 제각각인 세로 줄기 */
-      if (x === 2 || x === 6 || x === 11 || x === 14) col = n < 0.55 ? '#57391d' : '#6a4423';
-      if (x === 3 && (y % 5 === 1)) col = '#57391d';
-      return col;
-    });
-    (function () {
-      var g = TEX.log.getContext('2d');
-      pix(g, 7, 3, 2, 2, '#a8763f');
-      pix(g, 7, 4, 1, 1, '#c08d4d');
-      pix(g, 8, 11, 2, 2, '#8a5a34');
-      pix(g, 9, 12, 1, 1, '#57391d');
-    })();
-
-    /* 나뭇잎 */
-    TEX.leaves = texFrom(function (x, y) {
-      var r = hash2(x, y, 31);
-      if (r < 0.1) return '#1f4a17';
-      if (r < 0.35) return '#2f6b24';
-      if (r < 0.65) return '#3f8b2e';
-      if (r < 0.9) return '#4fa03a';
-      return '#63b74a';
-    });
-    (function () {
-      var g = TEX.leaves.getContext('2d');
-      var holes = [[2, 3], [10, 4], [5, 10], [12, 12]];
-      for (var i = 0; i < holes.length; i++) pix(g, holes[i][0], holes[i][1], 2, 2, '#173a12');
-      pix(g, 4, 1, 2, 1, '#7cc95a');
-      pix(g, 9, 8, 2, 1, '#7cc95a');
-      pix(g, 2, 13, 2, 1, '#7cc95a');
-    })();
-
-    /* 나무 — 잎사귀 우산 + 아래로 보이는 줄기 */
-    TEX.tree = makeCanvas(16, 16);
-    (function () {
-      var g = TEX.tree.getContext('2d');
-      g.drawImage(TEX.leaves, 0, 0);
-      pix(g, 7, 9, 3, 6, '#6d4726');
-      pix(g, 7, 9, 1, 6, '#8b5f38');
-      pix(g, 9, 9, 1, 6, '#4f351d');
-      pix(g, 6, 14, 5, 2, 'rgba(0,0,0,0.18)');
-      pix(g, 0, 0, 16, 1, 'rgba(0,0,0,0.10)');
-    })();
-
-    /* 동굴 바닥 */
-    TEX.cave = texFrom(function (x, y) {
-      var r = hash2(x, y, 37);
-      if (r < 0.14) return '#242424';
-      if (r < 0.55) return '#333333';
-      if (r < 0.9) return '#3c3c3c';
-      return '#474747';
-    });
-
-    /* 기반암 */
-    TEX.bedrock = texFrom(function (x, y) {
-      var r = hash2(x, y, 41);
-      if (r < 0.3) return '#151515';
-      if (r < 0.7) return '#2a2a2a';
-      return '#4a4a4a';
-    });
-
-    /* 물 */
-    TEX.water = texFrom(function (x, y) {
-      var r = hash2(x, y, 43);
-      var wave = Math.sin((x + y * 0.6) * 0.9) > 0.75;
-      if (wave) return '#5aa8de';
-      if (r < 0.3) return '#2f6fa8';
-      if (r < 0.75) return '#3b82bd';
-      return '#4a94cd';
-    });
-
-    /* 에메랄드 원석 */
-    TEX.ore_emerald = texFrom(stonePixel);
-    (function () {
-      var g = TEX.ore_emerald.getContext('2d');
-      var gems = [[3, 4], [9, 3], [6, 9], [11, 10]];
-      for (var i = 0; i < gems.length; i++) {
-        var gx = gems[i][0], gy = gems[i][1];
-        pix(g, gx, gy, 3, 2, '#0e6b3a');
-        pix(g, gx, gy, 2, 1, '#35e07e');
-        pix(g, gx + 1, gy + 1, 1, 1, '#9bffc9');
-        pix(g, gx, gy + 2, 2, 1, '#12a356');
-      }
-    })();
-
-    /* 다이아몬드 원석 */
-    TEX.ore_diamond = texFrom(stonePixel);
-    (function () {
-      var g = TEX.ore_diamond.getContext('2d');
-      var gems = [[2, 5], [8, 2], [5, 10], [11, 11]];
-      for (var i = 0; i < gems.length; i++) {
-        var gx = gems[i][0], gy = gems[i][1];
-        pix(g, gx, gy, 3, 2, '#116b7e');
-        pix(g, gx, gy, 2, 1, '#5ff0ff');
-        pix(g, gx + 1, gy + 1, 1, 1, '#d8ffff');
-        pix(g, gx, gy + 2, 2, 1, '#27b6cc');
-      }
-    })();
-
-    /* 횃불 */
-    TEX.torch = makeCanvas(16, 16);
-    (function () {
-      var g = TEX.torch.getContext('2d');
-      g.drawImage(TEX.grass, 0, 0);
-      pix(g, 7, 7, 2, 7, '#6d4726');
-      pix(g, 7, 12, 2, 2, '#4f351d');
-      pix(g, 6, 4, 4, 4, '#f0a021');
-      pix(g, 7, 3, 2, 4, '#ffd451');
-      pix(g, 7, 4, 1, 1, '#fff6c9');
-      pix(g, 5, 5, 1, 1, '#e2741a');
-      pix(g, 10, 5, 1, 1, '#e2741a');
-    })();
-  }
-
-  /* 48px로 구운 타일 캐시 */
-  var TILE_CACHE = {};
-  function tileImage(id) {
-    if (TILE_CACHE[id]) return TILE_CACHE[id];
-    var src = TEX[id];
-    if (!src) return null;
-    var c = makeCanvas(TILE, TILE), g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.drawImage(src, 0, 0, TILE, TILE);
-    TILE_CACHE[id] = c;
-    return c;
-  }
-
-  /* ---------------------------------------------------------------- 아이템 */
-  var ITEMS = [
-    { id: 'sword', name: '나무 검', kind: 'tool' },
-    { id: 'pickaxe', name: '돌 곡괭이', kind: 'tool' },
-    { id: 'grass', name: '잔디 블록', kind: 'block', block: 'grass' },
-    { id: 'cobble', name: '조약돌', kind: 'block', block: 'cobble' },
-    { id: 'log', name: '원목', kind: 'block', block: 'log' },
-    { id: 'leaves', name: '나뭇잎', kind: 'block', block: 'leaves' },
-    { id: 'torch', name: '횃불', kind: 'block', block: 'torch' },
-    { id: 'dirt', name: '흙', kind: 'block', block: 'dirt' },
-    { id: 'apple', name: '사과', kind: 'food' }
-  ];
-
-  /* 픽셀 아이템 그림 (16x16 문자열) */
-  var ITEM_ART = {
-    sword: {
-      pal: { b: '#c8c8c8', B: '#8f8f8f', h: '#6d4726', H: '#4f351d', g: '#a8763f' },
-      rows: [
-        '................',
-        '.............bB.',
-        '............bB..',
-        '...........bB...',
-        '..........bB....',
-        '.........bB.....',
-        '........bB......',
-        '.......bB.......',
-        '......bB........',
-        '.....bB.........',
-        '....gbB.........',
-        '...gHhb.........',
-        '..gHh...........',
-        '.gH.............',
-        '................',
-        '................'
-      ]
-    },
-    pickaxe: {
-      pal: { b: '#b8b8b8', B: '#7c7c7c', h: '#6d4726', H: '#4f351d' },
-      rows: [
-        '................',
-        '....BBBBBBBB....',
-        '...BbbbbbbbbB...',
-        '...BbB....BbB...',
-        '....B...h...B...',
-        '.......h........',
-        '......h.........',
-        '......h.........',
-        '.....h..........',
-        '.....h..........',
-        '....h...........',
-        '....h...........',
-        '...h............',
-        '...H............',
-        '................',
-        '................'
-      ]
-    },
-    apple: {
-      pal: { r: '#d8342b', R: '#a81f1a', l: '#7fe04f', s: '#5a3a1c' },
-      rows: [
-        '................',
-        '........s.......',
-        '......ll........',
-        '.....lrrr.......',
-        '....rRrrrr......',
-        '...rRrrrrrr.....',
-        '...rRrrrrrr.....',
-        '...rrrrrrrr.....',
-        '...rrrrrrrr.....',
-        '...rrrrrrrr.....',
-        '....rrrrrr......',
-        '.....rrrr.......',
-        '......rr........',
-        '................',
-        '................',
-        '................'
-      ]
-    },
-    torch: {
-      pal: { s: '#6d4726', S: '#4f351d', f: '#ffd451', F: '#f0a021' },
-      rows: [
-        '................',
-        '.......ff.......',
-        '......ffff......',
-        '......fFFf......',
-        '.......FF.......',
-        '.......ss.......',
-        '.......ss.......',
-        '.......ss.......',
-        '.......ss.......',
-        '.......ss.......',
-        '.......ss.......',
-        '.......SS.......',
-        '................',
-        '................',
-        '................',
-        '................'
-      ]
-    }
+  var ATLAS_COLS = 8, ATLAS_ROWS = 2, TPX = 16;
+  var TEX_LIST = ['grass_top', 'grass_side', 'dirt', 'stone', 'cobble', 'log_side', 'log_top', 'leaves',
+    'sand', 'water', 'ore_emerald', 'ore_diamond', 'snow', 'bedrock'];
+  var TEX_FILES = {
+    grass_top: 'textures/grass_top.png',
+    grass_side: 'textures/grass_side.png',
+    dirt: 'textures/dirt.png',
+    stone: 'textures/stone.png',
+    cobble: 'textures/cobblestone.png',
+    log_side: 'textures/oak_log_side.png',
+    log_top: 'textures/oak_log_top.png',
+    leaves: 'textures/oak_leaves.png',
+    sand: 'textures/sand.png',
+    water: 'textures/water.png',
+    ore_emerald: 'textures/ore_emerald.png',
+    ore_diamond: 'textures/ore_diamond.png',
+    snow: 'textures/snow.png',
+    bedrock: 'textures/bedrock.png'
   };
+  var atlasCanvas = null;
+  var atlasTex = null;
+  var texReady = false;
+  var texFail = 0;
 
-  /* 몬스터·캐릭터 픽셀 그림 */
-  var ART = {
-    creeper: {
-      pal: { G: '#57b957', D: '#3f8f3f', K: '#121212', L: '#6cc96c' },
-      rows: [
-        '................',
-        '...GGDGGGGDGG...',
-        '..GGGGGGGGGGGG..',
-        '..GGKKGGGGKKGG..',
-        '..GGKKGGGGKKGG..',
-        '..GGGGGGGGGGGG..',
-        '..GGDKKKKKKDGG..',
-        '..GGGKKKKKKGGG..',
-        '..GGGKGGGGKGGG..',
-        '..GGGGGGGGGGGG..',
-        '..GGDGGKGGGDGG..',
-        '...GGGGGGGGGG...',
-        '....GG....GG....',
-        '....GG....GG....',
-        '................',
-        '................'
-      ]
-    },
-    zombie: {
-      pal: { H: '#5d9e56', K: '#1a1a1a', B: '#2f6f8f', L: '#2c3570', M: '#3f6b46' },
-      rows: [
-        '................',
-        '....HHHHHHHH....',
-        '....HHHHHHHH....',
-        '....HKKHHKKH....',
-        '....HKKHHKKH....',
-        '....HHHHHHHH....',
-        '....HHKKKKHH....',
-        '...BBBBBBBBBB...',
-        '..HBBBBBBBBBBH..',
-        '..HBBBBBBBBBBH..',
-        '...BBBBBBBBBB...',
-        '....LLLLLLLL....',
-        '....LLL..LLL....',
-        '....LLL..LLL....',
-        '................',
-        '................'
-      ]
-    },
-    skeleton: {
-      pal: { W: '#dcdcdc', K: '#262626', B: '#8a5a34' },
-      rows: [
-        '................',
-        '....WWWWWWWW....',
-        '....WKKWWKKW....',
-        '....WKKWWKKW....',
-        '....WWWWWWWW....',
-        '.....WKKKKW.....',
-        '....WWWWWWWW....',
-        '...WW.WW.WW.WW..',
-        '....WWWWWWWW....',
-        '....WW.WW.WW....',
-        '....WWWWWWWW....',
-        '.....WW..WW.....',
-        '.....WW..WW.....',
-        '................',
-        '................',
-        '................'
-      ]
-    },
-    enderman: {
-      pal: { B: '#101018', P: '#c06bff', D: '#05050a' },
-      rows: [
-        '................',
-        '..BBBBBBBBBBBB..',
-        '..BBBPPBBPPBBB..',
-        '..BBBPPBBPPBBB..',
-        '..BBBBBBBBBBBB..',
-        '..BBBBBBBBBBBB..',
-        '..BBBBBBBBBBBB..',
-        '..BBBBBBBBBBBB..',
-        '..BB.BBBBBB.BB..',
-        '..BB.BBBBBB.BB..',
-        '..BB.BBBBBB.BB..',
-        '..BB.BBBBBB.BB..',
-        '.....BBBBBB.....',
-        '.....BB..BB.....',
-        '.....BB..BB.....',
-        '................'
-      ]
-    },
-    player: {
-      pal: { H: '#3b2a17', S: '#c98f63', K: '#1b2a44', M: '#8a5a34', T: '#2f9fc9', L: '#2c3570', W: '#1b2a44' },
-      rows: [
-        '................',
-        '....HHHHHHHH....',
-        '....HHHHHHHH....',
-        '....SSKSSKSS....',
-        '....SSSSSSSS....',
-        '....SSSMMSSS....',
-        '....TTTTTTTT....',
-        '...STTTTTTTTS...',
-        '...STTTTTTTTS...',
-        '....TTTTTTTT....',
-        '....TTTTTTTT....',
-        '....LLLLLLLL....',
-        '....LLL..LLL....',
-        '....LLL..LLL....',
-        '................',
-        '................'
-      ]
-    }
-  };
+  function tileIndex(name) {
+    for (var i = 0; i < TEX_LIST.length; i++) if (TEX_LIST[i] === name) return i;
+    return 3;
+  }
 
-  function artCanvas(key, scale) {
-    var art = ART[key] || ITEM_ART[key];
-    if (!art) return null;
-    var unit = scale || 1;
-    var c = makeCanvas(16 * unit, 16 * unit), g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    for (var r = 0; r < art.rows.length; r++) {
-      var line = art.rows[r];
-      for (var col = 0; col < line.length; col++) {
-        var ch = line.charAt(col);
-        if (ch === '.' || ch === ' ') continue;
-        var color = art.pal[ch];
-        if (!color) continue;
-        g.fillStyle = color;
-        g.fillRect(col * unit, r * unit, unit, unit);
+  /* 텍스처를 못 불러왔을 때 쓰는 최소 그림 */
+  function fallbackTile(g, x, y, name) {
+    var colors = {
+      grass_top: ['#5aa737', '#68b642', '#4e8c2e'],
+      grass_side: ['#8a5a34', '#7a4f2c', '#6b9b3a'],
+      dirt: ['#8a5a34', '#7a4f2c', '#96653c'],
+      stone: ['#8d8d8d', '#7e7e7e', '#9c9c9c'],
+      cobble: ['#8f8f8f', '#6f6f6f', '#a4a4a4'],
+      log_side: ['#6d4726', '#85562e', '#57391d'],
+      log_top: ['#a8763f', '#8a5a34', '#6d4726'],
+      leaves: ['#3f8b2e', '#2f6b24', '#4fa03a'],
+      sand: ['#e3d39b', '#eddfab', '#d6c286'],
+      water: ['#3b82bd', '#2f6fa8', '#5aa8de'],
+      ore_emerald: ['#8d8d8d', '#35e07e', '#7e7e7e'],
+      ore_diamond: ['#8d8d8d', '#5ff0ff', '#7e7e7e'],
+      snow: ['#eef5fc', '#dbe8f4', '#ffffff'],
+      bedrock: ['#2a2a2a', '#151515', '#4a4a4a']
+    }[name] || ['#888888'];
+    for (var yy = 0; yy < TPX; yy++) {
+      for (var xx = 0; xx < TPX; xx++) {
+        g.fillStyle = colors[Math.floor(hash2(xx, yy, 7) * colors.length)];
+        g.fillRect(x + xx, y + yy, 1, 1);
       }
     }
-    return c;
+  }
+
+  function loadTextures(done) {
+    atlasCanvas = makeCanvas(ATLAS_COLS * TPX, ATLAS_ROWS * TPX);
+    var g = atlasCanvas.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    var pending = TEX_LIST.length;
+    texFail = 0;
+
+    function finish() {
+      pending--;
+      if (pending > 0) return;
+      texReady = true;
+      atlasTex = new THREE.CanvasTexture(atlasCanvas);
+      atlasTex.magFilter = THREE.NearestFilter;
+      atlasTex.minFilter = THREE.NearestFilter;
+      atlasTex.generateMipmaps = false;
+      atlasTex.colorSpace = THREE.SRGBColorSpace;
+      atlasTex.wrapS = THREE.ClampToEdgeWrapping;
+      atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+      if (done) done();
+    }
+
+    for (var i = 0; i < TEX_LIST.length; i++) {
+      (function (idx) {
+        var name = TEX_LIST[idx];
+        var tx = (idx % ATLAS_COLS) * TPX, ty = Math.floor(idx / ATLAS_COLS) * TPX;
+        var img = new Image();
+        img.onload = function () {
+          g.imageSmoothingEnabled = false;
+          g.clearRect(tx, ty, TPX, TPX);
+          g.drawImage(img, 0, 0, TPX, TPX);
+          finish();
+        };
+        img.onerror = function () {
+          texFail++;
+          fallbackTile(g, tx, ty, name);
+          finish();
+        };
+        img.src = TEX_FILES[name];
+      })(i);
+    }
+  }
+
+  function tileUV(tile, uvx, uvy) {
+    var col = tile % ATLAS_COLS, row = Math.floor(tile / ATLAS_COLS);
+    var u0 = col / ATLAS_COLS, u1 = (col + 1) / ATLAS_COLS;
+    var v1 = 1 - row / ATLAS_ROWS, v0 = 1 - (row + 1) / ATLAS_ROWS;
+    return [u0 + uvx * (u1 - u0), v0 + uvy * (v1 - v0)];
+  }
+
+  function tileFor(b, face) {
+    /* face: 0 +X, 1 -X, 2 +Y(위), 3 -Y(아래), 4 +Z, 5 -Z */
+    switch (b) {
+      case B.GRASS: return face === 2 ? 0 : (face === 3 ? 2 : 1);
+      case B.DIRT: return 2;
+      case B.STONE: return 3;
+      case B.COBBLE: return 4;
+      case B.LOG: return (face === 2 || face === 3) ? 6 : 5;
+      case B.LEAVES: return 7;
+      case B.SAND: return 8;
+      case B.WATER: return 9;
+      case B.ORE_E: return 10;
+      case B.ORE_D: return 11;
+      case B.SNOW: return 12;
+      case B.BEDROCK: return 13;
+    }
+    return 3;
   }
 
   /* ---------------------------------------------------------------- 월드 생성 */
-  var grid = [];        // grid[y][x] = 블록 id
-  var biomeGrid = [];   // biomeGrid[y][x] = 바이옴 id
+  function vnoise(x, z, s) {
+    var xi = Math.floor(x), zi = Math.floor(z);
+    var xf = x - xi, zf = z - zi;
+    var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    var a = hash2(xi, zi, s), b = hash2(xi + 1, zi, s), c = hash2(xi, zi + 1, s), d = hash2(xi + 1, zi + 1, s);
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+  function fbm(x, z, s) {
+    return vnoise(x, z, s) * 0.62 + vnoise(x * 2.1, z * 2.1, s + 1) * 0.26 + vnoise(x * 4.3, z * 4.3, s + 2) * 0.12;
+  }
 
-  var BIOMES = {
-    grass: { name: '초원', climate: '온대 기후', icon: '🌳' },
-    forest: { name: '숲', climate: '온대 기후', icon: '🌲' },
-    desert: { name: '사막', climate: '건조 기후', icon: '🏜️' },
-    snow: { name: '설원', climate: '한대 기후', icon: '❄️' },
-    stone: { name: '돌산', climate: '고산 지대', icon: '⛰️' },
-    ocean: { name: '바다', climate: '해양', icon: '🌊' }
-  };
+  function generateWorld() {
+    blocks = new Uint8Array(SX * SY * SZ);
+    var x, y, z, i;
 
-  var ZONES = [
-    { b: 'snow', cx: 7, cy: 5 },
-    { b: 'stone', cx: 37, cy: 4 },
-    { b: 'desert', cx: 38, cy: 23 },
-    { b: 'ocean', cx: 6, cy: 24 },
-    { b: 'forest', cx: 14, cy: 16 },
-    { b: 'forest', cx: 30, cy: 13 },
-    { b: 'grass', cx: 22, cy: 14 },
-    { b: 'grass', cx: 20, cy: 6 }
+    for (z = 0; z < SZ; z++) {
+      for (x = 0; x < SX; x++) {
+        var hbase = 7 + fbm(x * 0.055, z * 0.055, 3) * 10;
+        var mtn = fbm(x * 0.032, z * 0.032, 17);
+        var temp = fbm(x * 0.04, z * 0.04, 29);
+        var moist = fbm(x * 0.045, z * 0.045, 41);
+
+        var biome = 'grass';
+        if (mtn > 0.67) biome = 'stone';
+        else if (temp < 0.33) biome = 'snow';
+        else if (temp > 0.66 && moist < 0.48) biome = 'desert';
+        else if (moist > 0.58) biome = 'forest';
+
+        var h = Math.floor(hbase);
+        if (biome === 'stone') h += Math.floor((mtn - 0.67) * 46);
+        h = clamp(h, 3, SY - 12);
+
+        heightMap[z * SX + x] = h;
+        biomeMap[z * SX + x] = BIOME_ID[biome];
+
+        for (y = 0; y <= h; y++) {
+          var b;
+          if (y === 0) b = B.BEDROCK;
+          else if (y < h - 3) {
+            b = B.STONE;
+            var r = hash2(x * 3 + y, z * 5 - y, 61);
+            if (r < 0.022) b = B.ORE_E;
+            else if (r < 0.036) b = B.ORE_D;
+          } else if (y < h) {
+            b = (biome === 'desert') ? B.SAND : B.DIRT;
+          } else {
+            if (biome === 'desert') b = B.SAND;
+            else if (biome === 'snow') b = B.SNOW;
+            else if (biome === 'stone') b = B.STONE;
+            else b = B.GRASS;
+          }
+          setBlock(x, y, z, b);
+        }
+
+        if (h < SEA) {
+          for (y = h + 1; y <= SEA; y++) setBlock(x, y, z, B.WATER);
+          if (biome !== 'desert') biomeMap[z * SX + x] = BIOME_ID.ocean;
+        }
+      }
+    }
+
+    /* 스폰 지대 평평하게 */
+    var cx = SX / 2 | 0, cz = SZ / 2 | 0;
+    for (z = cz - 4; z <= cz + 4; z++) {
+      for (x = cx - 4; x <= cx + 4; x++) {
+        var hh = Math.max(SEA + 2, heightMap[z * SX + x]);
+        heightMap[z * SX + x] = hh;
+        for (y = 1; y <= hh; y++) setBlock(x, y, z, y < hh - 2 ? B.STONE : (y < hh ? B.DIRT : B.GRASS));
+        for (y = hh + 1; y <= SEA + 3; y++) setBlock(x, y, z, B.AIR);
+        biomeMap[z * SX + x] = BIOME_ID.grass;
+      }
+    }
+
+    /* 나무 */
+    for (z = 2; z < SZ - 2; z++) {
+      for (x = 2; x < SX - 2; x++) {
+        var bi = biomeMap[z * SX + x];
+        var chance = bi === BIOME_ID.forest ? 0.075 : (bi === BIOME_ID.grass ? 0.018 : 0);
+        if (chance === 0) continue;
+        if (hash2(x, z, 71) > chance) continue;
+        if (blocks[bidx(x, heightMap[z * SX + x], z)] !== B.GRASS) continue;
+        if (x > cx - 5 && x < cx + 5 && z > cz - 5 && z < cz + 5) continue;
+        plantTree(x, heightMap[z * SX + x] + 1, z, 4 + rint(0, 1));
+      }
+    }
+  }
+
+  function plantTree(x, y, z, h) {
+    var i, dx, dz;
+    for (i = 0; i < h; i++) setBlock(x, y + i, z, B.LOG);
+    var top = y + h;
+    for (dx = -2; dx <= 2; dx++) {
+      for (dz = -2; dz <= 2; dz++) {
+        for (var dy = -2; dy <= 1; dy++) {
+          var d = Math.abs(dx) + Math.abs(dz) + Math.abs(dy);
+          if (d > 3) continue;
+          var xx = x + dx, yy = top + dy, zz = z + dz;
+          if (xx < 0 || zz < 0 || xx >= SX || zz >= SZ) continue;
+          if (yy >= SY) continue;
+          if (getBlock(xx, yy, zz) === B.AIR) setBlock(xx, yy, zz, B.LEAVES);
+        }
+      }
+    }
+  }
+
+  function heightAt(x, z) {
+    x = clamp(Math.floor(x), 0, SX - 1);
+    z = clamp(Math.floor(z), 0, SZ - 1);
+    return heightMap[z * SX + x];
+  }
+  function biomeAt(x, z) {
+    x = clamp(Math.floor(x), 0, SX - 1);
+    z = clamp(Math.floor(z), 0, SZ - 1);
+    return BIOME_KEY[biomeMap[z * SX + x]] || 'grass';
+  }
+
+  /* ---------------------------------------------------------------- 메싱 */
+  var FACES = [
+    { n: [1, 0, 0], v: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]] },
+    { n: [-1, 0, 0], v: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] },
+    { n: [0, 1, 0], v: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
+    { n: [0, -1, 0], v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+    { n: [0, 0, 1], v: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
+    { n: [0, 0, -1], v: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] }
   ];
+  var QUV = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-  function genWorld() {
-    grid = [];
-    biomeGrid = [];
-    var x, y, i;
-    for (y = 0; y < ROWS; y++) {
-      grid[y] = [];
-      biomeGrid[y] = [];
-      for (x = 0; x < COLS; x++) {
-        if (x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) {
-          grid[y][x] = 'bedrock';
-          biomeGrid[y][x] = 'grass';
-          continue;
+  var scene, camera, renderer, worldGroup;
+  var chunkMeshes = {};
+  var matOpaque = null, matWater = null;
+  var highlight = null;
+
+  function buildChunk(cx, cz) {
+    var pos = [], nor = [], uv = [], idx = [];
+    var wpos = [], wnor = [], wuv = [], widx = [];
+    var x0 = cx * CH, z0 = cz * CH;
+
+    for (var x = x0; x < x0 + CH; x++) {
+      for (var z = z0; z < z0 + CH; z++) {
+        if (x >= SX || z >= SZ) continue;
+        for (var y = 0; y < SY; y++) {
+          var b = getBlock(x, y, z);
+          if (!b) continue;
+          var isWater = b === B.WATER;
+          var P = isWater ? wpos : pos, N = isWater ? wnor : nor,
+            U = isWater ? wuv : uv, I = isWater ? widx : idx;
+          for (var f = 0; f < 6; f++) {
+            var F = FACES[f];
+            var nb = getBlock(x + F.n[0], y + F.n[1], z + F.n[2]);
+            if (isWater) { if (nb !== 0) continue; }
+            else { if (nb !== 0 && nb !== B.WATER) continue; }
+            var base = P.length / 3;
+            var tile = tileFor(b, f);
+            for (var k = 0; k < 4; k++) {
+              var v = F.v[k];
+              P.push(x + v[0], y + v[1], z + v[2]);
+              N.push(F.n[0], F.n[1], F.n[2]);
+              var t = tileUV(tile, QUV[k][0], QUV[k][1]);
+              U.push(t[0], t[1]);
+            }
+            I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          }
         }
-        var best = 1e9, biome = 'grass';
-        for (i = 0; i < ZONES.length; i++) {
-          var z = ZONES[i];
-          var jx = z.cx + (hash2(z.cx, z.cy, 5) - 0.5) * 6;
-          var jy = z.cy + (hash2(z.cx, z.cy, 9) - 0.5) * 6;
-          var d = dist(x, y, jx, jy);
-          if (d < best) { best = d; biome = z.b; }
-        }
-        biomeGrid[y][x] = biome;
-
-        var n = hash2(x, y, 21);
-        var block;
-        if (biome === 'ocean') block = 'water';
-        else if (biome === 'snow') block = n < 0.12 ? 'stone' : 'snow';
-        else if (biome === 'desert') block = n < 0.1 ? 'cobble' : 'sand';
-        else if (biome === 'stone') {
-          block = 'stone';
-          if (n < 0.055) block = 'ore_emerald';
-          else if (n < 0.075) block = 'ore_diamond';
-        } else if (biome === 'forest') block = n < 0.34 ? 'tree' : 'grass';
-        else block = n < 0.07 ? 'tree' : 'grass';
-
-        grid[y][x] = block;
       }
     }
+    return { pos: pos, nor: nor, uv: uv, idx: idx, wpos: wpos, wnor: wnor, wuv: wuv, widx: widx };
+  }
 
-    /* 바다 둘레에 해변 모래 */
-    for (y = 1; y < ROWS - 1; y++) {
-      for (x = 1; x < COLS - 1; x++) {
-        if (grid[y][x] === 'grass' && nearBlock(x, y, 'water')) grid[y][x] = 'sand';
+  function geometryFrom(pos, nor, uv, idx) {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  }
+
+  function rebuildChunk(cx, cz) {
+    var key = cx + ':' + cz;
+    var old = chunkMeshes[key];
+    if (old) {
+      scene.remove(old.solid);
+      if (old.water) scene.remove(old.water);
+      old.solid.geometry.dispose();
+      if (old.water) old.water.geometry.dispose();
+    }
+    var d = buildChunk(cx, cz);
+    var solid = new THREE.Mesh(geometryFrom(d.pos, d.nor, d.uv, d.idx), matOpaque);
+    solid.frustumCulled = true;
+    scene.add(solid);
+    var water = null;
+    if (d.wpos.length) {
+      water = new THREE.Mesh(geometryFrom(d.wpos, d.wnor, d.wuv, d.widx), matWater);
+      water.renderOrder = 1;
+      scene.add(water);
+    }
+    chunkMeshes[key] = { solid: solid, water: water };
+  }
+
+  function rebuildAllChunks() {
+    for (var key in chunkMeshes) {
+      if (!Object.prototype.hasOwnProperty.call(chunkMeshes, key)) continue;
+      var o = chunkMeshes[key];
+      scene.remove(o.solid);
+      if (o.water) scene.remove(o.water);
+      o.solid.geometry.dispose();
+      if (o.water) o.water.geometry.dispose();
+    }
+    chunkMeshes = {};
+    for (var cz = 0; cz < SZ / CH; cz++) {
+      for (var cx = 0; cx < SX / CH; cx++) rebuildChunk(cx, cz);
+    }
+  }
+
+  function touchBlock(x, y, z, b) {
+    var before = getBlock(x, y, z);
+    setBlock(x, y, z, b);
+    if (before === b) return;
+    var cx = Math.floor(x / CH), cz = Math.floor(z / CH);
+    rebuildChunk(cx, cz);
+    /* 경계면 이웃 청크도 다시 */
+    var lx = x % CH, lz = z % CH;
+    if (lx === 0 && cx > 0) rebuildChunk(cx - 1, cz);
+    if (lx === CH - 1 && cx < SX / CH - 1) rebuildChunk(cx + 1, cz);
+    if (lz === 0 && cz > 0) rebuildChunk(cx, cz - 1);
+    if (lz === CH - 1 && cz < SZ / CH - 1) rebuildChunk(cx, cz + 1);
+  }
+
+  /* ---------------------------------------------------------------- 3D 준비 */
+  var stage, canvas, isTouch = false, useLock = true;
+  var handGroup = null, handParts = null, cloudGroup = null;
+  var hemiLight = null, sunLight = null;
+
+  function initThree() {
+    stage = $('stage');
+    canvas = $('mc');
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setSize(stage.clientWidth, stage.clientHeight, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87c9f0);
+    scene.fog = new THREE.Fog(0x87c9f0, 26, 74);
+
+    camera = new THREE.PerspectiveCamera(74, stage.clientWidth / stage.clientHeight, 0.08, 260);
+    camera.rotation.order = 'YXZ';
+    scene.add(camera);
+
+    hemiLight = new THREE.HemisphereLight(0xffffff, 0x6a7a4a, 1.0);
+    scene.add(hemiLight);
+    sunLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    sunLight.position.set(40, 70, 25);
+    scene.add(sunLight);
+
+    matOpaque = new THREE.MeshLambertMaterial({ map: atlasTex });
+    matWater = new THREE.MeshLambertMaterial({ map: atlasTex, transparent: true, opacity: 0.72, color: 0xa8d8ff, depthWrite: false });
+
+    worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    /* 선택 상자 */
+    var eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002));
+    highlight = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x101010, transparent: true, opacity: 0.65 }));
+    highlight.visible = false;
+    scene.add(highlight);
+
+    buildHand();
+    buildClouds();
+
+    window.addEventListener('resize', onResize);
+    onResize();
+  }
+
+  function onResize() {
+    if (!renderer || !stage) return;
+    var w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function buildHand() {
+    handGroup = new THREE.Group();
+    handGroup.position.set(0.42, -0.42, -0.62);
+    camera.add(handGroup);
+    handParts = {};
+    renderHandItem();
+  }
+
+  var handKey = '';
+  function renderHandItem() {
+    if (!handGroup) return;
+    var id = ITEMS[R ? R.sel : 1].id;
+    if (id === handKey) return;
+    handKey = id;
+    while (handGroup.children.length) {
+      var c = handGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) c.material.dispose();
+    }
+    var mat = function (c) { return new THREE.MeshLambertMaterial({ color: c }); };
+    if (id === 'pickaxe') {
+      var h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.05), mat(0x6d4726));
+      h.position.set(0, -0.1, 0); handGroup.add(h);
+      var hd = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.07), mat(0x9a9a9a));
+      hd.position.set(0.08, 0.16, 0); handGroup.add(hd);
+    } else if (id === 'sword') {
+      var b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.02), mat(0xd0d0d0));
+      b.position.set(0, 0.06, 0); handGroup.add(b);
+      var hd2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), mat(0x6d4726));
+      hd2.position.set(0, -0.2, 0); handGroup.add(hd2);
+      var gd = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.06), mat(0xa8763f));
+      gd.position.set(0, -0.1, 0); handGroup.add(gd);
+    } else if (id === 'apple') {
+      var ap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), mat(0xd8342b));
+      ap.position.set(0, 0, 0); handGroup.add(ap);
+    } else {
+      var tz = tileFor(itemBlockId(id), 2);
+      var mm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshLambertMaterial({ map: atlasTex }));
+      setBoxUV(mm, tz);
+      handGroup.add(mm);
+    }
+  }
+
+  /* 손에 든 블록의 UV를 그 타일로 (기본 박스 UV 덮어쓰기) */
+  function setBoxUV(mesh, tile) {
+    var g = mesh.geometry;
+    var uv = g.attributes.uv;
+    for (var f = 0; f < 6; f++) {
+      for (var k = 0; k < 4; k++) {
+        var i = f * 4 + k;
+        var t = tileUV(tile, QUV[k][0], QUV[k][1]);
+        uv.setXY(i, t[0], t[1]);
       }
     }
+    uv.needsUpdate = true;
+  }
 
-    /* 스폰 지점 정리 (가운데 넓게) */
-    var sx = Math.floor(COLS / 2), sy = Math.floor(ROWS / 2);
-    for (y = sy - 3; y <= sy + 3; y++) {
-      for (x = sx - 3; x <= sx + 3; x++) {
-        if (x < 1 || y < 1 || x >= COLS - 1 || y >= ROWS - 1) continue;
-        grid[y][x] = 'grass';
-        biomeGrid[y][x] = 'grass';
-      }
+  function buildClouds() {
+    cloudGroup = new THREE.Group();
+    var mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 });
+    for (var i = 0; i < 14; i++) {
+      var w = rnd(6, 14), d = rnd(5, 11);
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), mat);
+      m.position.set(rnd(-40, 90), rnd(26, 32), rnd(-40, 90));
+      cloudGroup.add(m);
     }
-  }
-
-  function nearBlock(x, y, id) {
-    var dx, dy;
-    for (dy = -1; dy <= 1; dy++) {
-      for (dx = -1; dx <= 1; dx++) {
-        var xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= COLS || yy >= ROWS) continue;
-        if (grid[yy][xx] === id) return true;
-      }
-    }
-    return false;
-  }
-
-  function blockAt(x, y) {
-    if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return 'bedrock';
-    return grid[y][x];
-  }
-  function solidAt(tx, ty) {
-    var b = BLOCK[blockAt(tx, ty)];
-    return !!(b && b.solid);
-  }
-
-  /* 월드 전체를 캔버스에 구워 둡니다. */
-  function bakeWorld() {
-    worldCv = makeCanvas(WORLD_W, WORLD_H);
-    worldCtx = worldCv.getContext('2d');
-    worldCtx.imageSmoothingEnabled = false;
-    for (var y = 0; y < ROWS; y++) {
-      for (var x = 0; x < COLS; x++) paintTile(x, y);
-    }
-  }
-  function paintTile(x, y) {
-    var img = tileImage(blockAt(x, y));
-    if (!img) return;
-    worldCtx.imageSmoothingEnabled = false;
-    worldCtx.drawImage(img, x * TILE, y * TILE);
+    scene.add(cloudGroup);
   }
 
   /* ---------------------------------------------------------------- 게임 상태 */
   var R = null;
   var keys = {};
-  var quizOpen = false;
-  var Q = null;
-  var quizTimer = null;
-  var quizLeft = 0;
+  var quizOpen = false, Q = null, quizTimer = null, quizLeft = 0;
+  var rafId = null, lastTime = 0;
 
-  var FACE_VEC = {
-    down: { x: 0, y: 1 },
-    up: { x: 0, y: -1 },
-    left: { x: -1, y: 0 },
-    right: { x: 1, y: 0 }
-  };
+  var ITEMS = [
+    { id: 'sword', name: '나무 검', kind: 'tool' },
+    { id: 'pickaxe', name: '돌 곡괭이', kind: 'tool' },
+    { id: 'grass', name: '잔디 블록', kind: 'block', block: B.GRASS },
+    { id: 'cobble', name: '조약돌', kind: 'block', block: B.COBBLE },
+    { id: 'log', name: '원목', kind: 'block', block: B.LOG },
+    { id: 'leaves', name: '나뭇잎', kind: 'block', block: B.LEAVES },
+    { id: 'dirt', name: '흙', kind: 'block', block: B.DIRT },
+    { id: 'sand', name: '모래', kind: 'block', block: B.SAND },
+    { id: 'apple', name: '사과', kind: 'food' }
+  ];
+
+  function itemBlockId(id) {
+    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id && ITEMS[i].block !== undefined) return ITEMS[i].block;
+    return B.GRASS;
+  }
 
   function defaultInv() {
-    return { grass: 10, cobble: 16, log: 6, leaves: 8, torch: 12, dirt: 10, sand: 0, snow: 0, apple: 2 };
+    return { grass: 16, cobble: 24, log: 8, leaves: 8, dirt: 16, sand: 8, apple: 2 };
   }
 
   function newRun() {
-    var sx = Math.floor(COLS / 2), sy = Math.floor(ROWS / 2);
+    var cx = SX / 2 | 0, cz = SZ / 2 | 0;
     return {
       state: 'menu', t: 0, wave: 0, score: 0, kills: 0, correct: 0, wrong: 0,
       hp: HEART_MAX, maxHp: HEART_MAX, level: Math.max(1, save.level || 1), xp: 0,
-      player: { x: sx * TILE + TILE / 2, y: sy * TILE + TILE / 2, face: 'down', walk: 0, moving: false },
-      cam: { x: 0, y: 0 },
-      monsters: [], arrows: [], drops: [], fx: [],
-      queue: [], spawnT: 0, waveLock: 0, pendingReward: false, nextWave: 1,
-      pendingMonster: null, invuln: 0, hurtT: 0, shake: 0,
-      sel: 1, inv: defaultInv(), hotDirty: true,
-      mining: false, mineX: -1, mineY: -1, mineP: 0, mined: 0,
-      aimTile: null, aimActive: false,
-      joy: { dx: 0, dy: 0 },
-      dayT: 0.12, explored: {}, biome: 'grass', lastBiome: '',
-      speedMul: 1, pickMul: 1, swordHit: 1,
-      torches: [], hbAt: 0, msg: ''
+      player: { x: cx + 0.5, y: heightAt(cx, cz) + 1.2, z: cz + 0.5, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: -0.12, onGround: false, inWater: false, walk: 0 },
+      monsters: [], drops: [], particles: [], queue: [], spawnT: 0, waveLock: 0,
+      pendingReward: false, nextWave: 1, pendingMonster: null, invuln: 0, hurtT: 0,
+      sel: 1, inv: defaultInv(), hotDirty: true, mining: false, mineTarget: null, mineP: 0, mined: 0,
+      dayT: 0.16, explored: {}, biome: 'grass', speedMul: 1, pickMul: 1,
+      swing: 0, hbAt: 0, joy: { dx: 0, dy: 0 }, lockWanted: false
     };
   }
 
@@ -963,7 +863,6 @@
     }
     return out;
   }
-
   function nextQuestion() {
     var p = pool();
     var fresh = p.filter(function (q) { return !usedIds[q.id] && q.id !== lastQuestionId; });
@@ -974,7 +873,6 @@
     lastQuestionId = q.id;
     return q;
   }
-
   function probText(q) {
     if (q.t === 'blank') return q.q.replace('___', '[ ' + q.a[q.ans] + ' ]');
     return q.q;
@@ -984,28 +882,26 @@
     if (q.t === 'match') return q.m.map(function (p) { return p[0] + '→' + p[1]; }).join(', ');
     return q.a[q.ans];
   }
-
   var TYPE_LABEL = { choice: '4지선다', ox: 'O/X', clues: '3단서', blank: '빈칸 채우기', match: '연결하기' };
 
-  /* ---------------------------------------------------------------- 퀴즈 UI */
-  function encounter(monster, reason) {
+  function encounter(m, reason) {
     if (!R || R.state !== 'play' || R.pendingMonster) return;
     if (R.invuln > 0) return;
-    R.pendingMonster = monster;
+    R.pendingMonster = m;
+    R.mining = false;
+    releasePointer();
     openQuiz(reason);
   }
 
   function openQuiz(reason) {
     if (!R) R = newRun();
     R.state = 'quiz';
-    R.mining = false;
     var raw = nextQuestion();
     Q = buildQuiz(raw);
     quizOpen = true;
     $('vquiz').classList.remove('hidden');
     var rawUnit = BANK.unitById(raw.unit);
-    $('vq-unit').textContent = '6학년 2학기 사회 · ' + (rawUnit ? rawUnit.no + '단원' : '') +
-      (raw.sub ? ' ' + raw.sub : '');
+    $('vq-unit').textContent = '6학년 2학기 사회 · ' + (rawUnit ? rawUnit.no + '단원' : '') + (raw.sub ? ' ' + raw.sub : '');
     $('vq-type').textContent = TYPE_LABEL[raw.t] || '문제';
     $('vq-q').innerHTML = renderQuestion(Q);
     $('vq-explain').className = 'vq-explain hidden';
@@ -1015,12 +911,8 @@
     $('vq-timer-bar').className = '';
     $('vq-timer-bar').style.width = '100%';
 
-    var chBox = $('vq-choices');
-    var mtBox = $('vq-match');
-    var clBox = $('vq-clues');
-    chBox.innerHTML = '';
-    mtBox.innerHTML = '';
-    clBox.innerHTML = '';
+    var chBox = $('vq-choices'), mtBox = $('vq-match'), clBox = $('vq-clues');
+    chBox.innerHTML = ''; mtBox.innerHTML = ''; clBox.innerHTML = '';
     chBox.classList.remove('hidden', 'ox', 'one');
     mtBox.classList.add('hidden');
 
@@ -1068,9 +960,7 @@
 
   function renderQuestion(q) {
     var raw = q.raw;
-    if (raw.t === 'blank') {
-      return escapeHtml(raw.q).replace('___', '<span class="blank" id="vq-blank">?</span>');
-    }
+    if (raw.t === 'blank') return escapeHtml(raw.q).replace('___', '<span class="blank" id="vq-blank">?</span>');
     return escapeHtml(raw.q);
   }
 
@@ -1104,8 +994,7 @@
     box.onclick = function (ev) {
       var btn = ev.target.closest('.vq-choice');
       if (!btn || Q.answered) return;
-      var i = Number(btn.getAttribute('data-i'));
-      pickChoice(i, btn);
+      pickChoice(Number(btn.getAttribute('data-i')), btn);
     };
   }
 
@@ -1222,22 +1111,20 @@
     if (more) more.remove();
 
     var firstTry = !timeout && !(Q.wrongTries > 0);
-    var gained = 0;
-    var line = '';
+    var gained = 0, line = '';
 
     if (correct) {
       gained = Math.round((150 + clueBonus()) * 1.25);
       R.correct++;
       R.score += gained;
-      R.invuln = 2.2;
+      R.invuln = 2.4;
       Sound.ok();
-      line = hitMonster(gained);
+      line = hitMonster();
     } else {
       if (!timeout) R.wrong++;
-      R.invuln = 0;
-      hurtPlayer(1, 'quiz');
-      knockMonsterBack();
-      R.invuln = 1.6;
+      R.invuln = 1.8;
+      hurtPlayer(1);
+      knockMonster();
       Sound.no();
       line = '몬스터가 반격했습니다. 하트 1칸을 잃었어요.';
     }
@@ -1280,66 +1167,601 @@
     $('vquiz').classList.add('hidden');
     if (R.state === 'quiz') R.state = 'play';
     updateHud();
+    requestPointer();
     checkWaveClear();
   }
 
-  /* ---------------------------------------------------------------- 전투 결과 */
-  function hitMonster(gained) {
+  /* ---------------------------------------------------------------- 몬스터 */
+  var MTYPE = {
+    zombie: { hp: 1, speed: 1.9, label: '좀비' },
+    creeper: { hp: 1, speed: 2.3, label: '크리퍼' },
+    skeleton: { hp: 1, speed: 1.7, label: '스켈레톤' },
+    enderman: { hp: 3, speed: 2.2, label: '엔더맨', boss: true }
+  };
+
+  function boxMesh(w, h, d, color) {
+    return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color }));
+  }
+  function part(g, w, h, d, color, x, y, z) {
+    var m = boxMesh(w, h, d, color);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  }
+
+  function makeMonster(type) {
+    var g = new THREE.Group();
+    var skin = 0x5d9e56, dark = 0x1a1a1a;
+    if (type === 'creeper') {
+      part(g, 0.52, 0.62, 0.32, 0x57b957, 0, 0.62, 0);
+      part(g, 0.56, 0.56, 0.56, 0x57b957, 0, 1.2, 0);
+      part(g, 0.14, 0.14, 0.02, 0x111111, -0.14, 1.26, 0.29);
+      part(g, 0.14, 0.14, 0.02, 0x111111, 0.14, 1.26, 0.29);
+      part(g, 0.16, 0.22, 0.02, 0x111111, 0, 1.06, 0.29);
+      part(g, 0.14, 0.42, 0.14, 0x4aa54a, -0.14, 0.21, 0.1);
+      part(g, 0.14, 0.42, 0.14, 0x4aa54a, 0.14, 0.21, 0.1);
+      part(g, 0.14, 0.42, 0.14, 0x4aa54a, -0.14, 0.21, -0.1);
+      part(g, 0.14, 0.42, 0.14, 0x4aa54a, 0.14, 0.21, -0.1);
+    } else if (type === 'zombie') {
+      part(g, 0.5, 0.72, 0.28, 0x2f6f8f, 0, 1.02, 0);
+      part(g, 0.48, 0.48, 0.48, skin, 0, 1.62, 0);
+      part(g, 0.1, 0.1, 0.02, 0x101010, -0.11, 1.64, 0.25);
+      part(g, 0.1, 0.1, 0.02, 0x101010, 0.11, 1.64, 0.25);
+      part(g, 0.16, 0.6, 0.16, skin, -0.33, 1.06, 0.16);
+      part(g, 0.16, 0.6, 0.16, skin, 0.33, 1.06, 0.16);
+      part(g, 0.18, 0.66, 0.18, 0x2c3570, -0.13, 0.33, 0);
+      part(g, 0.18, 0.66, 0.18, 0x2c3570, 0.13, 0.33, 0);
+    } else if (type === 'skeleton') {
+      part(g, 0.34, 0.66, 0.2, 0xdcdcdc, 0, 1.02, 0);
+      part(g, 0.42, 0.42, 0.42, 0xe6e6e6, 0, 1.58, 0);
+      part(g, 0.1, 0.1, 0.02, 0x1a1a1a, -0.1, 1.6, 0.22);
+      part(g, 0.1, 0.1, 0.02, 0x1a1a1a, 0.1, 1.6, 0.22);
+      part(g, 0.08, 0.56, 0.08, 0xdcdcdc, -0.24, 1.06, 0);
+      part(g, 0.08, 0.56, 0.08, 0xdcdcdc, 0.24, 1.06, 0);
+      part(g, 0.1, 0.6, 0.1, 0xdcdcdc, -0.1, 0.3, 0);
+      part(g, 0.1, 0.6, 0.1, 0xdcdcdc, 0.1, 0.3, 0);
+      part(g, 0.05, 0.5, 0.05, 0x8a5a34, 0.3, 1.1, 0.12);
+    } else {
+      /* 엔더맨 */
+      part(g, 0.42, 1.3, 0.26, 0x101018, 0, 1.35, 0);
+      part(g, 0.46, 0.46, 0.46, 0x101018, 0, 2.2, 0);
+      part(g, 0.1, 0.06, 0.02, 0xc06bff, -0.11, 2.24, 0.24);
+      part(g, 0.1, 0.06, 0.02, 0xc06bff, 0.11, 2.24, 0.24);
+      part(g, 0.09, 1.2, 0.09, 0x101018, -0.3, 1.5, 0);
+      part(g, 0.09, 1.2, 0.09, 0x101018, 0.3, 1.5, 0);
+      part(g, 0.1, 1.0, 0.1, 0x101018, -0.12, 0.5, 0);
+      part(g, 0.1, 1.0, 0.1, 0x101018, 0.12, 0.5, 0);
+    }
+    return g;
+  }
+
+  function spawnMonster(type) {
+    var pos = findSpawn(11, 26);
+    if (!pos) return;
+    var g = makeMonster(type);
+    g.position.set(pos.x, pos.y, pos.z);
+    scene.add(g);
+    R.monsters.push({
+      type: type, mesh: g, hp: MTYPE[type].hp, maxHp: MTYPE[type].hp,
+      speed: MTYPE[type].speed * (nightAmount() > 0.5 ? 1.15 : 1),
+      t: rnd(0, 6), baseY: pos.y, boss: !!MTYPE[type].boss, dead: false
+    });
+  }
+
+  function findSpawn(minD, maxD) {
+    for (var i = 0; i < 60; i++) {
+      var a = Math.random() * Math.PI * 2, d = rnd(minD, maxD);
+      var x = clamp(P.x + Math.cos(a) * d, 2, SX - 2);
+      var z = clamp(P.z + Math.sin(a) * d, 2, SZ - 2);
+      var h = heightAt(x, z);
+      if (getBlock(Math.floor(x), h, Math.floor(z)) === B.WATER) continue;
+      return { x: x + 0.5, y: h + 1, z: z + 0.5 };
+    }
+    return null;
+  }
+
+  function updateMonsters(dt) {
+    for (var i = R.monsters.length - 1; i >= 0; i--) {
+      var m = R.monsters[i];
+      if (m.dead) continue;
+      m.t += dt;
+      var dx = P.x - m.mesh.position.x, dz = P.z - m.mesh.position.z;
+      var d = Math.sqrt(dx * dx + dz * dz) || 1;
+      if (d > 1.6 && R.state === 'play') {
+        var sp = m.speed * dt;
+        var nx = m.mesh.position.x + (dx / d) * sp;
+        var nz = m.mesh.position.z + (dz / d) * sp;
+        var gh = heightAt(nx, nz);
+        if (Math.abs(gh + 1 - m.mesh.position.y) < 2.2) {
+          m.mesh.position.x = nx;
+          m.mesh.position.z = nz;
+          m.mesh.position.y = gh + 1;
+        }
+      }
+      m.mesh.rotation.y = Math.atan2(dx, dz);
+      m.mesh.position.y = heightAt(m.mesh.position.x, m.mesh.position.z) + 1 + Math.sin(m.t * 6) * 0.04;
+
+      if (d < 2.3 && R.state === 'play' && R.invuln <= 0 && !R.pendingMonster) {
+        encounter(m, MTYPE[m.type].label + ' 조우!');
+      }
+    }
+  }
+
+  function hitMonster() {
     var m = R.pendingMonster;
     if (!m) return '문제를 맞혔습니다.';
-    var idx = R.monsters.indexOf(m);
-    if (idx < 0) return '문제를 맞혔습니다.';
-    /* 나무 검 효과: 보스는 두 번 맞히면 쓰러집니다. */
-    m.hits -= m.boss ? 2 : 1;
-    m.flash = 0.45;
-    if (m.hits <= 0) {
+    m.hp -= m.boss ? 2 : 1;
+    if (m.hp <= 0) {
       killMonster(m);
       return m.boss ? '엔더맨을 쓰러뜨렸습니다!' : (MTYPE[m.type].label + ' 처치! 한 방에 쓰러뜨렸습니다.');
     }
-    addFx(m.x, m.y, '#d9a6ff', 22);
-    banner('크리티컬!', '남은 약점 ' + m.hits + '개');
-    return '치명타! ' + MTYPE[m.type].label + '의 약점이 ' + m.hits + '개 남았습니다.';
+    burst(m.mesh.position, 0xd9a6ff, 10);
+    banner('크리티컬!', '남은 약점 ' + m.hp + '개');
+    return '치명타! ' + MTYPE[m.type].label + '의 약점이 ' + m.hp + '개 남았습니다.';
   }
 
-  function knockMonsterBack() {
+  function knockMonster() {
     var m = R.pendingMonster;
     if (!m) return;
-    var p = R.player;
-    var a = Math.atan2(m.y - p.y, m.x - p.x);
-    for (var i = 0; i < 6; i++) {
-      var nx = m.x + Math.cos(a) * 12, ny = m.y + Math.sin(a) * 12;
-      if (!blockedAt(nx, ny, 16)) { m.x = nx; m.y = ny; }
-    }
-    m.fuse = 0;
+    var dx = m.mesh.position.x - P.x, dz = m.mesh.position.z - P.z;
+    var d = Math.sqrt(dx * dx + dz * dz) || 1;
+    m.mesh.position.x = clamp(m.mesh.position.x + (dx / d) * 3.2, 2, SX - 2);
+    m.mesh.position.z = clamp(m.mesh.position.z + (dz / d) * 3.2, 2, SZ - 2);
+    m.mesh.position.y = heightAt(m.mesh.position.x, m.mesh.position.z) + 1;
   }
 
   function killMonster(m) {
     var idx = R.monsters.indexOf(m);
     if (idx >= 0) R.monsters.splice(idx, 1);
     if (R.pendingMonster === m) R.pendingMonster = null;
+    m.dead = true;
+    var pos = m.mesh.position.clone();
+    scene.remove(m.mesh);
+    disposeGroup(m.mesh);
+    burst(pos, m.boss ? 0xd9a6ff : 0x7fe04f, m.boss ? 34 : 16);
+    Sound.pop();
+    Sound.boom();
     R.kills++;
     R.score += m.boss ? 600 : 70;
     addXp(m.boss ? 90 : 22);
     var n = m.boss ? 10 : rint(3, 6);
-    for (var i = 0; i < n; i++) {
-      R.drops.push({
-        x: m.x + rnd(-10, 10), y: m.y + rnd(-10, 10),
-        vx: rnd(-70, 70), vy: rnd(-70, 70), t: 0, type: 'emerald',
-        value: m.boss ? 12 : 3
-      });
-    }
-    addFx(m.x, m.y, m.boss ? '#d9a6ff' : '#8ef0a8', m.boss ? 40 : 18);
-    Sound.pop();
-    Sound.boom();
+    for (var i = 0; i < n; i++) spawnDrop(pos, m.boss ? 12 : 3);
     toast(m.boss ? '엔더맨 처치! 에메랄드가 쏟아집니다' : MTYPE[m.type].label + ' 처치! 에메랄드 획득');
     updateHud();
   }
 
-  function hurtPlayer(n, src) {
+  function disposeGroup(g) {
+    if (!g) return;
+    for (var i = 0; i < g.children.length; i++) {
+      var c = g.children[i];
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) {
+        if (c.material.map && c.material.map !== atlasTex) c.material.map.dispose();
+        c.material.dispose();
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- 이펙트 */
+  var dropGeo = null, dropMat = null, partGeo = null;
+
+  function spawnDrop(pos, value) {
+    if (!dropGeo) {
+      dropGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+      dropMat = new THREE.MeshLambertMaterial({ color: 0x2fe07e, emissive: 0x0d5c33 });
+      partGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    }
+    var m = new THREE.Mesh(dropGeo, dropMat);
+    m.position.copy(pos);
+    scene.add(m);
+    R.drops.push({
+      mesh: m, value: value, t: 0,
+      vx: rnd(-2, 2), vy: rnd(2.5, 4.5), vz: rnd(-2, 2)
+    });
+  }
+
+  function updateDrops(dt) {
+    for (var i = R.drops.length - 1; i >= 0; i--) {
+      var d = R.drops[i];
+      d.t += dt;
+      var mp = d.mesh.position;
+      if (d.t < 0.45) {
+        d.vy -= 12 * dt;
+        mp.x += d.vx * dt; mp.y += d.vy * dt; mp.z += d.vz * dt;
+      } else {
+        var dx = P.x - mp.x, dy = (P.y + 1) - mp.y, dz = P.z - mp.z;
+        var dd = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        var sp = Math.min(16, 4 + d.t * 6);
+        mp.x += (dx / dd) * sp * dt;
+        mp.y += (dy / dd) * sp * dt;
+        mp.z += (dz / dd) * sp * dt;
+        if (dd < 0.6) {
+          save.gold += d.value;
+          persist();
+          R.score += d.value * 2;
+          Sound.coin();
+          scene.remove(d.mesh);
+          R.drops.splice(i, 1);
+          updateHud();
+          continue;
+        }
+      }
+      d.mesh.rotation.y += dt * 5;
+      d.mesh.rotation.x += dt * 3;
+      if (d.t > 8) { scene.remove(d.mesh); R.drops.splice(i, 1); }
+    }
+  }
+
+  function burst(pos, color, n) {
+    if (!partGeo) partGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    for (var i = 0; i < n; i++) {
+      var m = new THREE.Mesh(partGeo, new THREE.MeshLambertMaterial({ color: color }));
+      m.position.copy(pos);
+      scene.add(m);
+      R.particles.push({
+        mesh: m, t: 0, life: rnd(0.4, 0.9),
+        vx: rnd(-3, 3), vy: rnd(1.5, 5), vz: rnd(-3, 3)
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (var i = R.particles.length - 1; i >= 0; i--) {
+      var p = R.particles[i];
+      p.t += dt;
+      p.vy -= 14 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      if (p.t > p.life) {
+        scene.remove(p.mesh);
+        if (p.mesh.material) p.mesh.material.dispose();
+        R.particles.splice(i, 1);
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- 플레이어 */
+  var P = null;
+
+  function isSolidAt(x, y, z) {
+    return isSolid(getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+  }
+
+  function collides(x, y, z) {
+    var r = 0.3, h = 1.8;
+    var x0 = Math.floor(x - r), x1 = Math.floor(x + r);
+    var y0 = Math.floor(y + 0.001), y1 = Math.floor(y + h - 0.001);
+    var z0 = Math.floor(z - r), z1 = Math.floor(z + r);
+    for (var yy = y0; yy <= y1; yy++) {
+      for (var zz = z0; zz <= z1; zz++) {
+        for (var xx = x0; xx <= x1; xx++) {
+          if (isSolid(getBlock(xx, yy, zz))) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function inWater() {
+    return getBlock(Math.floor(P.x), Math.floor(P.y + 0.4), Math.floor(P.z)) === B.WATER;
+  }
+
+  function updatePlayer(dt) {
+    var fwd = 0, str = 0;
+    if (keys.up) fwd += 1;
+    if (keys.down) fwd -= 1;
+    if (keys.right) str += 1;
+    if (keys.left) str -= 1;
+    if (R.joy && (Math.abs(R.joy.dx) > 0.05 || Math.abs(R.joy.dy) > 0.05)) {
+      str += R.joy.dx;
+      fwd += -R.joy.dy;
+    }
+    var len = Math.sqrt(fwd * fwd + str * str);
+    if (len > 1) { fwd /= len; str /= len; }
+
+    var sin = Math.sin(P.yaw), cos = Math.cos(P.yaw);
+    var wx = fwd * -sin + str * cos;
+    var wz = fwd * -cos + str * -sin;
+
+    P.inWater = inWater();
+    var speed = 4.7 * R.speedMul * (P.inWater ? 0.55 : 1);
+    var mx = wx * speed * dt, mz = wz * speed * dt;
+
+    if (wx || wz) {
+      P.walk += dt * 6;
+      if (Math.random() < dt * 3) Sound.step();
+    }
+
+    /* 좌우 */
+    P.x += mx;
+    if (collides(P.x, P.y, P.z)) P.x -= mx;
+    P.z += mz;
+    if (collides(P.x, P.y, P.z)) P.z -= mz;
+
+    /* 위아래 */
+    P.vy -= (P.inWater ? 9 : 26) * dt;
+    if (P.inWater) P.vy = Math.max(P.vy, -3.2);
+    if (keys.jump && (P.onGround || P.inWater)) {
+      P.vy = P.inWater ? 4.2 : 8.6;
+      P.onGround = false;
+    }
+    var my = P.vy * dt;
+    P.y += my;
+    if (collides(P.x, P.y, P.z)) {
+      if (my < 0) { P.onGround = true; }
+      P.y -= my;
+      P.vy = 0;
+    } else {
+      P.onGround = false;
+    }
+
+    P.x = clamp(P.x, 1.2, SX - 1.2);
+    P.z = clamp(P.z, 1.2, SZ - 1.2);
+    if (P.y < -6) { P.y = heightAt(P.x, P.z) + 2; P.vy = 0; }
+
+    camera.position.set(P.x, P.y + 1.62, P.z);
+    camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+
+    /* 손 흔들림 */
+    if (handGroup) {
+      R.swing = Math.max(0, R.swing - dt * 4);
+      handGroup.rotation.z = Math.sin(R.swing * Math.PI) * 0.5;
+      handGroup.rotation.x = -Math.abs(Math.sin(R.swing * Math.PI)) * 0.4;
+      if (P.walk && (wx || wz)) handGroup.position.y = -0.42 + Math.sin(P.walk * 2) * 0.012;
+    }
+  }
+
+  /* ---------------------------------------------------------------- 레이캐스트 */
+  function raycastVoxel(maxD) {
+    var dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
+    var ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
+    var x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+    var stepX = dir.x > 0 ? 1 : -1, stepY = dir.y > 0 ? 1 : -1, stepZ = dir.z > 0 ? 1 : -1;
+    var tDeltaX = Math.abs(1 / (dir.x || 1e-9));
+    var tDeltaY = Math.abs(1 / (dir.y || 1e-9));
+    var tDeltaZ = Math.abs(1 / (dir.z || 1e-9));
+    var tMaxX = ((dir.x > 0 ? (x + 1 - ox) : (ox - x)) / Math.abs(dir.x || 1e-9));
+    var tMaxY = ((dir.y > 0 ? (y + 1 - oy) : (oy - y)) / Math.abs(dir.y || 1e-9));
+    var tMaxZ = ((dir.z > 0 ? (z + 1 - oz) : (oz - z)) / Math.abs(dir.z || 1e-9));
+    var nx = 0, ny = 0, nz = 0;
+    var t = 0;
+    for (var i = 0; i < 120 && t <= maxD; i++) {
+      var b = getBlock(x, y, z);
+      if (isSolid(b)) return { x: x, y: y, z: z, nx: nx, ny: ny, nz: nz, block: b };
+      if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+        x += stepX; t = tMaxX; tMaxX += tDeltaX; nx = -stepX; ny = 0; nz = 0;
+      } else if (tMaxY < tMaxZ) {
+        y += stepY; t = tMaxY; tMaxY += tDeltaY; nx = 0; ny = -stepY; nz = 0;
+      } else {
+        z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; nx = 0; ny = 0; nz = -stepZ;
+      }
+    }
+    return null;
+  }
+
+  /* ---------------------------------------------------------------- 채굴/설치 */
+  var HARD = {};
+  HARD[B.GRASS] = 0.45; HARD[B.DIRT] = 0.42; HARD[B.SAND] = 0.38; HARD[B.SNOW] = 0.3;
+  HARD[B.LEAVES] = 0.22; HARD[B.LOG] = 0.9; HARD[B.STONE] = 1.6; HARD[B.COBBLE] = 1.3;
+  HARD[B.ORE_E] = 2.2; HARD[B.ORE_D] = 2.4; HARD[B.BEDROCK] = 999;
+
+  function mineSpeed(blockId) {
+    var t = HARD[blockId] || 1;
+    var id = ITEMS[R.sel].id;
+    if (id === 'pickaxe' && (blockId === B.STONE || blockId === B.COBBLE || blockId === B.ORE_E || blockId === B.ORE_D)) t *= 0.45;
+    if (id === 'sword') t *= 1.25;
+    return t / R.pickMul;
+  }
+
+  function updateMining(dt) {
+    var hit = raycastVoxel(5.5);
+    if (hit) {
+      highlight.visible = true;
+      highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+    } else {
+      highlight.visible = false;
+    }
+    var fill = $('mc-mining-fill');
+    if (!R.mining || !hit) {
+      R.mineP = 0;
+      R.mineTarget = null;
+      if (fill) fill.parentNode.style.opacity = '0';
+      return;
+    }
+    if (!R.mineTarget || R.mineTarget.x !== hit.x || R.mineTarget.y !== hit.y || R.mineTarget.z !== hit.z) {
+      R.mineTarget = { x: hit.x, y: hit.y, z: hit.z };
+      R.mineP = 0;
+    }
+    var need = mineSpeed(hit.block);
+    R.mineP += dt / need;
+    R.swing = Math.min(1, R.swing + dt * 4);
+    if (Math.random() < dt * 8) Sound.dig();
+    if (fill) {
+      fill.parentNode.style.opacity = '1';
+      fill.style.width = (clamp(R.mineP, 0, 1) * 100) + '%';
+    }
+    if (R.mineP >= 1) {
+      breakBlock(hit);
+      R.mineP = 0;
+      R.mineTarget = null;
+    }
+  }
+
+  function breakBlock(hit) {
+    var b = hit.block;
+    if (b === B.BEDROCK) return;
+    touchBlock(hit.x, hit.y, hit.z, B.AIR);
+    R.mined++;
+    burst(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5), 0xbbbbbb, 8);
+    Sound.breakB();
+    addXp(2);
+    var dropId = null;
+    if (b === B.GRASS || b === B.DIRT) dropId = 'dirt';
+    else if (b === B.SAND) dropId = 'sand';
+    else if (b === B.COBBLE || b === B.STONE) dropId = 'cobble';
+    else if (b === B.LOG) dropId = 'log';
+    else if (b === B.LEAVES) dropId = 'leaves';
+    else if (b === B.SNOW) dropId = 'snow';
+
+    if (b === B.ORE_E) {
+      save.gold += 12; persist();
+      R.score += 40;
+      toast('에메랄드 원석! +12 에메랄드');
+      Sound.coin();
+      for (var i = 0; i < 3; i++) spawnDrop(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5), 4);
+    } else if (b === B.ORE_D) {
+      save.gold += 45; persist();
+      R.score += 120;
+      toast('다이아몬드 원석! +45 에메랄드');
+      Sound.coin();
+      for (var d = 0; d < 2; d++) spawnDrop(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5), 10);
+    } else if (dropId) {
+      if (R.inv[dropId] === undefined) R.inv[dropId] = 0;
+      R.inv[dropId] += (b === B.LOG ? 2 : 1);
+      R.hotDirty = true;
+      toast('블록 캐기 · ' + (b === B.LOG ? '원목 2개' : (ITEM_NAME[dropId] || '재료')) + ' 획득');
+    }
+    updateHud();
+  }
+
+  var ITEM_NAME = { dirt: '흙', sand: '모래', cobble: '조약돌', log: '원목', leaves: '나뭇잎', snow: '눈' };
+
+  function placeBlock() {
+    if (!R || R.state !== 'play') return;
+    var it = ITEMS[R.sel];
+    if (it.kind !== 'block') { toast(it.kind === 'food' ? '사과는 9번 슬롯을 누르면 먹습니다' : '도구는 설치할 수 없어요'); return; }
+    if ((R.inv[it.id] || 0) <= 0) { toast('재료가 없습니다. 블록을 캐서 모으세요'); return; }
+    var hit = raycastVoxel(5.5);
+    if (!hit) { toast('설치할 곳을 바라보세요'); return; }
+    var tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+    if (ty < 0 || ty >= SY) return;
+    if (getBlock(tx, ty, tz) !== B.AIR && getBlock(tx, ty, tz) !== B.WATER) { toast('빈 곳에만 설치할 수 있어요'); return; }
+    /* 플레이어와 겹치면 안 됨 */
+    if (tx === Math.floor(P.x) && tz === Math.floor(P.z) && ty >= Math.floor(P.y) && ty <= Math.floor(P.y + 1.7)) {
+      toast('내가 서 있는 자리에는 놓을 수 없어요');
+      return;
+    }
+    touchBlock(tx, ty, tz, it.block);
+    R.inv[it.id]--;
+    R.hotDirty = true;
+    R.swing = 1;
+    Sound.place();
+    updateHud();
+  }
+
+  /* ---------------------------------------------------------------- 몬스터/웨이브 */
+  function nightAmount() {
+    if (!R) return 0;
+    var t = R.dayT;
+    if (t < 0.06) return 1 - t / 0.06;
+    if (t < 0.48) return 0;
+    if (t < 0.62) return (t - 0.48) / 0.14;
+    if (t < 0.9) return 1;
+    return 1 - (t - 0.9) / 0.1;
+  }
+
+  function updateSky() {
+    if (!R) return;
+    var n = nightAmount();
+    var daySky = new THREE.Color(0x87c9f0), nightSky = new THREE.Color(0x0a1030);
+    var sky = daySky.clone().lerp(nightSky, n);
+    scene.background = sky;
+    if (scene.fog) scene.fog.color = sky;
+    hemiLight.intensity = 1.0 - n * 0.72;
+    sunLight.intensity = 0.85 - n * 0.75;
+    if (cloudGroup) cloudGroup.position.x = Math.sin(R.t * 0.02) * 4;
+  }
+
+  function startWave(n) {
+    if (!R) return;
+    if (n > TOTAL_WAVES) { endRun(true); return; }
+    R.state = 'play';
+    R.wave = n;
+    R.queue = buildWave(n);
+    R.spawnT = 1.4;
+    R.waveLock = 0;
+    banner('웨이브 ' + n, '몬스터를 만나면 사회 문제!');
+    Sound.wave();
+    updateHud();
+    publish();
+  }
+
+  function buildWave(n) {
+    var counts = [3, 3, 4, 3, 4, 4];
+    var count = counts[n - 1] || 4;
+    var q = [];
+    for (var i = 0; i < count; i++) {
+      var r = Math.random(), type = 'zombie';
+      if (n >= 2 && r < 0.34) type = 'creeper';
+      else if (n >= 2 && r < 0.6) type = 'skeleton';
+      else if (r < 0.22) type = 'creeper';
+      q.push({ type: type, gap: Math.max(2.6, 5.2 - n * 0.3) });
+    }
+    if (n === 4 || n === 6) q.push({ type: 'enderman', gap: 3 });
+    return q;
+  }
+
+  function waveClear() {
+    var bonus = 280 + R.wave * 60;
+    R.score += bonus;
+    R.waveLock = 2.2;
+    R.pendingReward = (R.wave === 2 || R.wave === 4);
+    R.nextWave = R.wave + 1;
+    R.hp = Math.min(R.maxHp, R.hp + 1);
+    if (R.wave > progress.bestLevel) progress.bestLevel = R.wave;
+    toast('웨이브 ' + R.wave + ' 완료 · +' + bonus + '점 · 하트 1칸 회복');
+    Sound.lvup();
+    updateHud();
+    publish();
+    if (R.wave >= TOTAL_WAVES) { endRun(true); }
+  }
+
+  function checkWaveClear() {
+    if (!R || R.state !== 'play') return;
+    if (R.waveLock > 0 || R.queue.length || R.monsters.length) return;
+    if (R.wave < 1 || R.wave > TOTAL_WAVES) return;
+    waveClear();
+  }
+
+  function openReward() {
+    R.state = 'reward';
+    releasePointer();
+    var options = [
+      { icon: '🍎', title: '황금 사과', desc: '하트를 2칸 회복하고 최대 하트가 2칸 늘어납니다.' },
+      { icon: '⛏', title: '다이아 곡괭이', desc: '이번 탐험 동안 채굴 속도가 2배가 됩니다.' },
+      { icon: '💨', title: '신속의 물약', desc: '이동 속도가 15% 빨라집니다.' },
+      { icon: '💚', title: '에메랄드 꾸러미', desc: '에메랄드 60개를 바로 받습니다.' }
+    ];
+    var html = '';
+    for (var i = 0; i < options.length; i++) {
+      html += '<button class="vr-card" data-i="' + i + '"><i>' + options[i].icon + '</i><b>' + options[i].title + '</b><span>' + options[i].desc + '</span></button>';
+    }
+    $('vr-cards').innerHTML = html;
+    $('vreward').classList.remove('hidden');
+    $('vr-cards').onclick = function (ev) {
+      var btn = ev.target.closest('.vr-card');
+      if (!btn) return;
+      var i = Number(btn.getAttribute('data-i'));
+      if (i === 0) { R.maxHp += 2; R.hp = Math.min(R.maxHp, R.hp + 2); }
+      else if (i === 1) R.pickMul *= 2;
+      else if (i === 2) R.speedMul += 0.15;
+      else { save.gold += 60; persist(); }
+      $('vreward').classList.add('hidden');
+      R.state = 'play';
+      Sound.lvup();
+      toast(options[i].title + ' 획득!');
+      updateHud();
+      requestPointer();
+      startWave(R.nextWave);
+    };
+  }
+
+  /* ---------------------------------------------------------------- 피해/경험치 */
+  function hurtPlayer(n) {
     if (!R) return;
     R.hp = Math.max(0, R.hp - n);
-    R.hurtT = 0.4;
-    R.shake = 1;
+    R.hurtT = 0.45;
     Sound.hurt();
     var hearts = $('vh-hearts');
     if (hearts) {
@@ -1366,390 +1788,12 @@
       R.hp = Math.min(R.maxHp, R.hp + ups);
       Sound.lvup();
       toast('레벨 업! Lv.' + R.level + ' · 하트를 회복했습니다');
-      addFx(R.player.x, R.player.y - 20, '#b6f76a', 20);
+      updateHud();
     }
-  }
-
-  /* ---------------------------------------------------------------- 광물 · 채굴 */
-  var MINE_SPEED_TOOL = {
-    pickaxe: { stone: 0.5, cobble: 0.5, ore_emerald: 0.45, ore_diamond: 0.42 },
-    sword: { leaves: 0.7, grass: 0.8 }
-  };
-
-  function mineTime(blockId, itemId) {
-    var b = BLOCK[blockId];
-    if (!b || !b.drop) return 0;
-    var t = b.hard;
-    var tbl = MINE_SPEED_TOOL[itemId];
-    if (tbl && tbl[blockId]) t *= tbl[blockId];
-    else if (itemId === 'sword') t *= 1.25;
-    return t / R.pickMul;
-  }
-
-  function reachTile() {
-    if (!R) return null;
-    var p = R.player;
-    var f = FACE_VEC[p.face] || FACE_VEC.down;
-    var cands = [];
-    if (R.aimActive && R.aimTile) cands.push(R.aimTile);
-    cands.push({
-      x: Math.floor((p.x + f.x * TILE * 0.95) / TILE),
-      y: Math.floor((p.y + f.y * TILE * 0.95) / TILE)
-    });
-    for (var i = 0; i < cands.length; i++) {
-      var tx = cands[i].x, ty = cands[i].y;
-      if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) continue;
-      var cx = tx * TILE + TILE / 2, cy = ty * TILE + TILE / 2;
-      if (dist(cx, cy, p.x, p.y) > REACH) continue;
-      return { x: tx, y: ty };
-    }
-    return null;
-  }
-
-  function miningTarget() {
-    var t = reachTile();
-    if (!t) return null;
-    var b = BLOCK[blockAt(t.x, t.y)];
-    if (!b || !b.drop) return null;
-    return t;
-  }
-
-  function updateMining(dt) {
-    if (!R.mining || R.state !== 'play') { R.mineX = -1; R.mineP = 0; return; }
-    var t = miningTarget();
-    if (!t) { R.mineX = -1; R.mineP = 0; return; }
-    if (R.mineX !== t.x || R.mineY !== t.y) {
-      R.mineX = t.x; R.mineY = t.y; R.mineP = 0;
-    }
-    var need = mineTime(blockAt(t.x, t.y), ITEMS[R.sel].id);
-    if (need <= 0) return;
-    R.mineP += dt / need;
-    if ((R.mineP * 10 | 0) % 3 === 0) Sound.dig();
-    if (R.mineP >= 1) {
-      breakBlock(t.x, t.y);
-      R.mineP = 0;
-      R.mineX = -1;
-    }
-  }
-
-  function breakBlock(tx, ty) {
-    var id = blockAt(tx, ty);
-    var b = BLOCK[id];
-    if (!b || !b.drop) return;
-    grid[ty][tx] = b.to || 'cave';
-    paintTile(tx, ty);
-    R.mined = (R.mined || 0) + 1;
-    var cx = tx * TILE + TILE / 2, cy = ty * TILE + TILE / 2;
-
-    if (b.drop === 'emerald') {
-      save.gold += 12;
-      R.score += 40;
-      persist();
-      toast('에메랄드 원석을 캤습니다! +12 에메랄드');
-      Sound.coin();
-      for (var i = 0; i < 3; i++) R.drops.push({ x: cx, y: cy, vx: rnd(-60, 60), vy: rnd(-60, 60), t: 0, type: 'emerald', value: 4 });
-    } else if (b.drop === 'diamond') {
-      save.gold += 45;
-      R.score += 120;
-      persist();
-      toast('다이아몬드 원석! +45 에메랄드');
-      Sound.coin();
-      for (var d = 0; d < 2; d++) R.drops.push({ x: cx, y: cy, vx: rnd(-60, 60), vy: rnd(-60, 60), t: 0, type: 'diamond', value: 10 });
-    } else {
-      var key = b.drop;
-      if (R.inv[key] === undefined) R.inv[key] = 0;
-      R.inv[key] += (id === 'log' || id === 'tree' ? 2 : 1);
-      R.hotDirty = true;
-      toast(BLOCK[id].name + ' 캐기 · ' + (id === 'log' || id === 'tree' ? '원목 2개' : b.drop === 'cobble' ? '조약돌 1개' : BLOCK[b.drop] ? BLOCK[b.drop].name : b.drop) + ' 획득');
-    }
-    addXp(2);
-    addFx(cx, cy, '#d8c8a8', 12);
-    Sound.break();
-    R.torches = findTorches();
-
-    /* 몬스터가 막힌 길에 서 있으면 조금 밀어냅니다 */
-    for (var m = 0; m < R.monsters.length; m++) {
-      var mon = R.monsters[m];
-      if (blockedAt(mon.x, mon.y, 14)) {
-        var a = Math.atan2(mon.y - (R.player.y), mon.x - (R.player.x));
-        mon.x += Math.cos(a) * 20; mon.y += Math.sin(a) * 20;
-      }
-    }
-    if (blockedAt(R.player.x, R.player.y, 12)) {
-      R.player.y -= TILE * 0.6;
-    }
-    updateHud();
-  }
-
-  function findTorches() {
-    var out = [];
-    for (var y = 1; y < ROWS - 1; y++) {
-      for (var x = 1; x < COLS - 1; x++) {
-        if (grid[y][x] === 'torch') out.push({ x: x, y: y });
-      }
-    }
-    return out;
-  }
-
-  function placeBlock() {
-    if (!R || R.state !== 'play') return;
-    var it = ITEMS[R.sel];
-    if (it.kind !== 'block') { toast(it.kind === 'food' ? '사과는 9번 슬롯에서 먹을 수 있어요' : '도구는 설치할 수 없어요'); return; }
-    if ((R.inv[it.id] || 0) <= 0) { toast('재료가 없습니다. 블록을 캐서 모으세요'); return; }
-    var t = reachTile();
-    if (!t) { toast('조금 더 가까이에서 설치할 수 있어요'); return; }
-    var cur = blockAt(t.x, t.y);
-    var okGround = cur === 'grass' || cur === 'dirt' || cur === 'sand' || cur === 'snow' || cur === 'cave';
-    if (!okGround) { toast('여기에는 설치할 수 없습니다'); return; }
-    var pcx = t.x * TILE + TILE / 2, pcy = t.y * TILE + TILE / 2;
-    if (dist(pcx, pcy, R.player.x, R.player.y) < 26) { toast('내가 서 있는 자리에는 놓을 수 없어요'); return; }
-    for (var i = 0; i < R.monsters.length; i++) {
-      if (dist(pcx, pcy, R.monsters[i].x, R.monsters[i].y) < 30) { toast('몬스터가 있는 자리에는 놓을 수 없어요'); return; }
-    }
-    grid[t.y][t.x] = it.block;
-    R.inv[it.id]--;
-    R.hotDirty = true;
-    paintTile(t.x, t.y);
-    R.torches = findTorches();
-    Sound.place();
-    addFx(pcx, pcy, '#e0d8c8', 8);
-    updateHud();
-  }
-
-  /* ---------------------------------------------------------------- 몬스터 */
-  var MTYPE = {
-    zombie: { r: 20, hits: 1, speed: 40, label: '좀비', art: 'zombie', unit: 3.2 },
-    creeper: { r: 20, hits: 1, speed: 52, label: '크리퍼', art: 'creeper', unit: 3.2 },
-    skeleton: { r: 19, hits: 1, speed: 34, label: '스켈레톤', art: 'skeleton', unit: 3.0, shoot: 2.6 },
-    enderman: { r: 24, hits: 3, speed: 48, label: '엔더맨', art: 'enderman', unit: 3.9, boss: true }
-  };
-
-  function blockedAt(px, py, r) {
-    var x0 = Math.floor((px - r) / TILE), x1 = Math.floor((px + r) / TILE);
-    var y0 = Math.floor((py - r) / TILE), y1 = Math.floor((py + r) / TILE);
-    for (var y = y0; y <= y1; y++) {
-      for (var x = x0; x <= x1; x++) {
-        if (solidAt(x, y)) return true;
-      }
-    }
-    return false;
-  }
-
-  function spawnMonster(type, at) {
-    var base = MTYPE[type];
-    var pos = at || findSpawn(400, 720);
-    if (!pos) return;
-    R.monsters.push({
-      type: type, x: pos.x, y: pos.y, r: base.r, hits: base.hits, maxHits: base.hits,
-      speed: base.speed * (nightAmount() > 0.5 ? 1.12 : 1),
-      t: rnd(0, 6), fuse: 0, flash: 0, shootT: base.shoot ? rnd(1, base.shoot) : 99,
-      teleT: base.boss ? 5 : 99, boss: !!base.boss, wander: 0, wdx: 0, wdy: 0
-    });
-  }
-
-  function findSpawn(minD, maxD) {
-    for (var i = 0; i < 80; i++) {
-      var a = Math.random() * Math.PI * 2;
-      var d = rnd(minD, maxD);
-      var x = clamp(R.player.x + Math.cos(a) * d, TILE * 1.5, WORLD_W - TILE * 1.5);
-      var y = clamp(R.player.y + Math.sin(a) * d, TILE * 1.5, WORLD_H - TILE * 1.5);
-      if (!blockedAt(x, y, 18)) return { x: x, y: y };
-    }
-    return null;
-  }
-
-  function updateMonsters(dt) {
-    var p = R.player;
-    for (var i = R.monsters.length - 1; i >= 0; i--) {
-      var m = R.monsters[i];
-      if (!m) continue;
-      var base = MTYPE[m.type];
-      m.t += dt;
-      if (m.flash > 0) m.flash -= dt;
-
-      var d = dist(m.x, m.y, p.x, p.y);
-      var ang = Math.atan2(p.y - m.y, p.x - m.x);
-
-      if (m.type === 'skeleton' && d > 190 && d < 420) {
-        m.shootT -= dt;
-        if (m.shootT <= 0) {
-          m.shootT = base.shoot;
-          R.arrows.push({
-            x: m.x, y: m.y, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300, t: 0
-          });
-          Sound.arrow();
-        }
-      } else if (m.type === 'skeleton' && d <= 190) {
-        /* 너무 가까우면 뒤로 물러납니다 */
-        tryMonsterMove(m, -Math.cos(ang) * m.speed * 0.7 * dt, -Math.sin(ang) * m.speed * 0.7 * dt, dt);
-      } else if (m.type === 'creeper' && d < 86) {
-        m.fuse += dt;
-        if (m.fuse > 0.2) Sound.hiss();
-        if (m.fuse > 1.5) { explodeCreeper(m); if (!R || R.state !== 'play') return; continue; }
-      } else {
-        if (m.fuse > 0) m.fuse = Math.max(0, m.fuse - dt * 2);
-        tryMonsterMove(m, Math.cos(ang) * m.speed * dt, Math.sin(ang) * m.speed * dt, dt);
-      }
-
-      if (m.boss) {
-        m.teleT -= dt;
-        if (m.teleT <= 0) {
-          m.teleT = 5.5;
-          var spot = findSpawn(140, 260);
-          if (spot) {
-            addFx(m.x, m.y, '#c06bff', 16);
-            m.x = spot.x; m.y = spot.y;
-            addFx(m.x, m.y, '#c06bff', 16);
-            Sound.pop();
-          }
-        }
-      }
-
-      /* 접촉 = 조우 → 사회 문제 */
-      var contact = m.r + 16;
-      if (dist(m.x, m.y, p.x, p.y) < contact && R.state === 'play' && R.invuln <= 0) {
-        encounter(m, MTYPE[m.type].label + ' 조우!');
-      }
-    }
-  }
-
-  function tryMonsterMove(m, dx, dy, dt) {
-    m.wander += dt || 0.016;
-    if (!blockedAt(m.x + dx, m.y, m.r * 0.7)) m.x += dx;
-    if (!blockedAt(m.x, m.y + dy, m.r * 0.7)) m.y += dy;
-    if (blockedAt(m.x + dx, m.y + dy, m.r * 0.7)) {
-      if (m.wander > 0.6) {
-        m.wander = 0;
-        var a = Math.random() * Math.PI * 2;
-        m.wdx = Math.cos(a); m.wdy = Math.sin(a);
-      }
-      m.x += m.wdx * m.speed * 0.5 * (dt || 0.016);
-      m.y += m.wdy * m.speed * 0.5 * (dt || 0.016);
-    }
-    m.x = clamp(m.x, TILE, WORLD_W - TILE);
-    m.y = clamp(m.y, TILE, WORLD_H - TILE);
-  }
-
-  function explodeCreeper(m) {
-    var d = dist(m.x, m.y, R.player.x, R.player.y);
-    if (d < 120) {
-      addFx(m.x, m.y, '#b8ffb0', 30);
-      R.shake = 1.4;
-      Sound.boom();
-      hurtPlayer(d < 70 ? 2 : 1, 'creeper');
-      /* 주변 블록을 날려 버립니다 */
-      var tx = Math.floor(m.x / TILE), ty = Math.floor(m.y / TILE);
-      for (var yy = ty - 1; yy <= ty + 1; yy++) {
-        for (var xx = tx - 1; xx <= tx + 1; xx++) {
-          var b = BLOCK[blockAt(xx, yy)];
-          if (b && b.drop && Math.random() < 0.55) {
-            grid[yy][xx] = b.to || 'cave';
-            paintTile(xx, yy);
-          }
-        }
-      }
-      R.torches = findTorches();
-      toast('크리퍼가 폭발했습니다!');
-    }
-    var idx = R.monsters.indexOf(m);
-    if (idx >= 0) R.monsters.splice(idx, 1);
-    if (R.pendingMonster === m) R.pendingMonster = null;
-    checkWaveClear();
-  }
-
-  function updateArrows(dt) {
-    var p = R.player;
-    for (var i = R.arrows.length - 1; i >= 0; i--) {
-      var a = R.arrows[i];
-      a.t += dt;
-      a.x += a.vx * dt;
-      a.y += a.vy * dt;
-      var dead = a.t > 2.6;
-      if (!dead && solidAt(Math.floor(a.x / TILE), Math.floor(a.y / TILE))) dead = true;
-      if (!dead && dist(a.x, a.y, p.x, p.y) < 22) {
-        dead = true;
-        if (R.invuln <= 0) { R.invuln = 1.0; hurtPlayer(1, 'arrow'); }
-      }
-      if (dead) R.arrows.splice(i, 1);
-    }
-  }
-
-  function updateDrops(dt) {
-    var p = R.player;
-    for (var i = R.drops.length - 1; i >= 0; i--) {
-      var d = R.drops[i];
-      d.t += dt;
-      if (d.t < 0.45) {
-        d.x += d.vx * dt; d.y += d.vy * dt;
-        d.vx *= 0.9; d.vy *= 0.9;
-      } else {
-        var dd = dist(d.x, d.y, p.x, p.y);
-        if (dd < 12) {
-          save.gold += d.value;
-          persist();
-          R.score += d.value * 2;
-          Sound.coin();
-          R.drops.splice(i, 1);
-          updateHud();
-          continue;
-        }
-        var sp = Math.min(260, 60 + d.t * 180);
-        d.x += ((p.x - d.x) / (dd || 1)) * sp * dt;
-        d.y += ((p.y - d.y) / (dd || 1)) * sp * dt;
-      }
-      if (d.t > 8) R.drops.splice(i, 1);
-    }
-  }
-
-  function addFx(x, y, color, n) {
-    if (!R) return;
-    for (var i = 0; i < n; i++) {
-      var a = Math.random() * Math.PI * 2, sp = rnd(30, 150);
-      R.fx.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: rnd(0.3, 0.7), color: color });
-    }
-  }
-
-  function updateFx(dt) {
-    for (var i = R.fx.length - 1; i >= 0; i--) {
-      var f = R.fx[i];
-      f.t += dt;
-      if (f.t > f.life) R.fx.splice(i, 1);
-    }
-  }
-
-  /* ---------------------------------------------------------------- 플레이어 */
-  function movePlayer(dt, ax, ay) {
-    var p = R.player;
-    if (!ax && !ay) { p.moving = false; return; }
-    var len = Math.sqrt(ax * ax + ay * ay) || 1;
-    var speed = 168 * R.speedMul;
-    var dx = (ax / len) * speed * dt;
-    var dy = (ay / len) * speed * dt;
-    if (Math.abs(ax) > Math.abs(ay)) p.face = ax > 0 ? 'right' : 'left';
-    else p.face = ay > 0 ? 'down' : 'up';
-    if (!blockedAt(p.x + dx, p.y, 15)) p.x += dx;
-    if (!blockedAt(p.x, p.y + dy, 15)) p.y += dy;
-    p.x = clamp(p.x, TILE + 14, WORLD_W - TILE - 14);
-    p.y = clamp(p.y, TILE + 14, WORLD_H - TILE - 14);
-    p.walk += dt;
-    p.moving = true;
-  }
-
-  function joyVector() {
-    var j = R.joy || { dx: 0, dy: 0 };
-    return { x: j.dx || 0, y: j.dy || 0 };
-  }
-
-  function playerTile() {
-    return {
-      x: Math.floor(R.player.x / TILE),
-      y: Math.floor(R.player.y / TILE)
-    };
   }
 
   function updateBiome() {
-    var t = playerTile();
-    var b = biomeGrid[t.y] && biomeGrid[t.y][t.x] ? biomeGrid[t.y][t.x] : 'grass';
+    var b = biomeAt(P.x, P.z);
     if (b !== R.biome) {
       R.biome = b;
       if (!R.explored[b]) {
@@ -1763,14 +1807,22 @@
     }
   }
 
+  /* ---------------------------------------------------------------- 루프 */
   function update(dt) {
     if (!R) return;
     R.dayT = (R.dayT + dt / DAY_LEN) % 1;
-    if (R.shake > 0) R.shake = Math.max(0, R.shake - dt * 2.2);
     if (R.hurtT > 0) R.hurtT = Math.max(0, R.hurtT - dt);
     if (R.invuln > 0) R.invuln = Math.max(0, R.invuln - dt);
+    updateSky();
     if (R.state !== 'play') return;
     R.t += dt;
+
+    updatePlayer(dt);
+    updateMining(dt);
+    updateMonsters(dt);
+    updateDrops(dt);
+    updateParticles(dt);
+    updateBiome();
 
     if (R.waveLock > 0) {
       R.waveLock -= dt;
@@ -1780,160 +1832,76 @@
       }
     }
 
-    var ax = 0, ay = 0;
-    if (keys.left) ax -= 1;
-    if (keys.right) ax += 1;
-    if (keys.up) ay -= 1;
-    if (keys.down) ay += 1;
-    var jv = joyVector();
-    if (jv.x || jv.y) { ax = jv.x; ay = jv.y; }
-    if (ax || ay) R.aimActive = false;
-    movePlayer(dt, ax, ay);
-    if (R.player.moving && Math.random() < dt * 4) Sound.step();
-
-    updateBiome();
-    updateMining(dt);
-    updateMonsters(dt);
-    if (!R || R.state !== 'play') return;
-    updateArrows(dt);
-    updateDrops(dt);
-    updateFx(dt);
-
-    /* 몬스터 스폰 */
     if (R.queue.length && R.waveLock <= 0) {
       R.spawnT -= dt;
       if (R.spawnT <= 0) {
         var item = R.queue.shift();
         spawnMonster(item.type);
-        var night = nightAmount() > 0.5;
-        R.spawnT = item.gap * (night ? 0.7 : 1);
+        R.spawnT = item.gap * (nightAmount() > 0.5 ? 0.65 : 1);
       }
     }
 
-    if (!R.hbAt) R.hbAt = 0;
     R.hbAt += dt;
     if (R.hbAt > 8) { R.hbAt = 0; publish(); }
-
     checkWaveClear();
   }
 
-  function checkWaveClear() {
-    if (!R || R.state !== 'play') return;
-    if (R.waveLock > 0 || R.queue.length || R.monsters.length) return;
-    if (R.wave < 1 || R.wave > TOTAL_WAVES) return;
-    waveClear();
-  }
-
-  /* ---------------------------------------------------------------- 웨이브 */
-  var WAVE_LABEL = ['첫 블록', '숲의 소리', '모래 바람', '얼음 들판', '돌산의 밤', '마지막 블록'];
-
-  function startWave(n) {
+  function frame(now) {
+    rafId = requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+    lastTime = now;
     if (!R) return;
-    if (n > TOTAL_WAVES) { endRun(true); return; }
-    R.state = 'play';
-    R.wave = n;
-    R.queue = buildWave(n);
-    R.spawnT = 1.2;
-    R.waveLock = 0;
-    banner('웨이브 ' + n + ' · ' + (WAVE_LABEL[n - 1] || '블록'), '몬스터를 만나면 사회 문제!');
-    Sound.wave();
-    if (n === 4 || n === 6) toast('밤이 깊어집니다. 엔더맨이 나타났습니다!');
-    updateHud();
-    publish();
-  }
-
-  function buildWave(n) {
-    var counts = [3, 3, 4, 3, 4, 4];
-    var count = counts[n - 1] || 4;
-    var q = [];
-    for (var i = 0; i < count; i++) {
-      var r = Math.random();
-      var type = 'zombie';
-      if (n >= 2 && r < 0.3) type = 'creeper';
-      else if (n >= 2 && r < 0.55) type = 'skeleton';
-      else if (r < 0.2) type = 'creeper';
-      q.push({ type: type, gap: Math.max(2.4, 4.6 - n * 0.25) });
-    }
-    if (n === 4 || n === 6) q.push({ type: 'enderman', gap: 2.5 });
-    return q;
-  }
-
-  function waveClear() {
-    var bonus = 280 + R.wave * 60;
-    R.score += bonus;
-    R.waveLock = 2.2;
-    R.pendingReward = (R.wave === 2 || R.wave === 4);
-    R.nextWave = R.wave + 1;
-    R.hp = Math.min(R.maxHp, R.hp + 1);
-    if (R.wave > progress.bestLevel) progress.bestLevel = R.wave;
-    toast('웨이브 ' + R.wave + ' 완료 · +' + bonus + '점 · 하트 1칸 회복');
-    Sound.lvup();
-    updateHud();
-    publish();
-    if (R.wave >= TOTAL_WAVES) { endRun(true); return; }
-  }
-
-  /* ---------------------------------------------------------------- 보급 */
-  function openReward() {
-    R.state = 'reward';
-    var options = [
-      { icon: '🍎', title: '황금 사과', desc: '하트를 2칸 회복하고 최대 하트가 2칸 늘어납니다.' },
-      { icon: '⛏', title: '다이아 곡괭이', desc: '이번 탐험 동안 채굴 속도가 2배가 됩니다.' },
-      { icon: '💨', title: '신속의 물약', desc: '이동 속도가 15% 빨라집니다.' },
-      { icon: '💚', title: '에메랄드 꾸러미', desc: '에메랄드 60개를 바로 받습니다.' }
-    ];
-    var html = '';
-    for (var i = 0; i < options.length; i++) {
-      html += '<button class="vr-card" data-i="' + i + '"><i>' + options[i].icon + '</i><b>' + options[i].title + '</b><span>' + options[i].desc + '</span></button>';
-    }
-    $('vr-cards').innerHTML = html;
-    $('vreward').classList.remove('hidden');
-    $('vr-cards').onclick = function (ev) {
-      var btn = ev.target.closest('.vr-card');
-      if (!btn) return;
-      var i = Number(btn.getAttribute('data-i'));
-      if (i === 0) { R.maxHp += 2; R.hp = Math.min(R.maxHp, R.hp + 2); }
-      else if (i === 1) R.pickMul *= 2;
-      else if (i === 2) R.speedMul += 0.15;
-      else { save.gold += 60; persist(); }
-      $('vreward').classList.add('hidden');
-      R.state = 'play';
-      Sound.lvup();
-      toast(options[i].title + ' 획득!');
-      updateHud();
-      startWave(R.nextWave);
-    };
+    update(dt);
+    renderer.render(scene, camera);
   }
 
   /* ---------------------------------------------------------------- 흐름 */
   function startRun() {
     if (!profile.name) { shakeName(); return; }
-    keys = {};
-    genWorld();
-    bakeWorld();
+    if (!texReady) { toast('월드를 준비하는 중입니다…'); return; }
+
+    /* 이전 월드 정리 */
+    for (var key in chunkMeshes) {
+      if (!Object.prototype.hasOwnProperty.call(chunkMeshes, key)) continue;
+      scene.remove(chunkMeshes[key].solid);
+      if (chunkMeshes[key].water) scene.remove(chunkMeshes[key].water);
+    }
+    chunkMeshes = {};
+    if (R) {
+      for (var i = 0; i < R.monsters.length; i++) { scene.remove(R.monsters[i].mesh); disposeGroup(R.monsters[i].mesh); }
+      for (var j = 0; j < R.drops.length; j++) scene.remove(R.drops[j].mesh);
+      for (var k = 0; k < R.particles.length; k++) scene.remove(R.particles[k].mesh);
+    }
+
+    generateWorld();
+    rebuildAllChunks();
     R = newRun();
-    R.torches = findTorches();
+    P = R.player;
+    handKey = '';
+    renderHandItem();
     exitSent = false;
     progress.runs++;
     progress.firstSeen = progress.firstSeen || Date.now();
     saveProgress();
     R.level = Math.max(1, save.level);
-    R.cam.x = clamp(R.player.x - W / 2, 0, WORLD_W - W);
-    R.cam.y = clamp(R.player.y - H / 2, 0, WORLD_H - H);
+    camera.position.set(P.x, P.y + 1.62, P.z);
+    camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+
     $('vstart').classList.add('hidden');
     $('vresult').classList.add('hidden');
     $('vhud').classList.remove('hidden');
     updateMute();
     updateHud();
-    logEvent('run_start', '블록 월드 · ' + unitInfo().name);
+    logEvent('run_start', '블록 월드 3D · ' + unitInfo().name);
     publish();
-    banner('블록 월드', 'WASD로 걷고 스페이스로 블록을 캐세요');
     startWave(1);
+    requestPointer();
   }
 
   function endRun(win) {
     if (!R) return;
     R.state = 'result';
+    releasePointer();
     if (quizTimer) { clearInterval(quizTimer); quizTimer = null; }
     var score = Math.round(R.score);
     if (score > progress.bestScore) progress.bestScore = score;
@@ -1947,13 +1915,13 @@
     save.level = R.level;
     persist();
     publish();
-    logEvent('run_end', '블록 월드 · ' + unitInfo().name + ' · ' + (win ? '월드 구출' : '쓰러짐') +
+    logEvent('run_end', '블록 월드 3D · ' + unitInfo().name + ' · ' + (win ? '월드 구출' : '쓰러짐') +
       ' · 웨이브 ' + R.wave + ' · 처치 ' + R.kills + ' · 점수 ' + score +
       ' · 정답 ' + R.correct + '/' + (R.correct + R.wrong) + ' · 지대 ' + Object.keys(R.explored).length);
 
     $('vr-title').textContent = win ? '월드를 구했어요!' : '쓰러졌습니다';
     $('vr-sub').textContent = win
-      ? '여섯 웨이브를 모두 넘기고 블록 월드를 지켜 냈습니다. 사회 문제도 척척 풀었어요.'
+      ? '여섯 웨이브를 모두 넘기고 3D 블록 월드를 지켜 냈습니다. 사회 문제도 척척 풀었어요.'
       : '하트를 모두 잃었습니다. 다시 들어가면 더 멀리 탐험할 수 있어요.';
     var explored = Object.keys(R.explored).length;
     $('vr-grid').innerHTML =
@@ -1964,7 +1932,7 @@
       '<div class="v-stat"><span>발견한 지대</span><b>' + explored + '</b><small>6 곳 중</small></div>' +
       '<div class="v-stat"><span>레벨</span><b>' + R.level + '</b><small>탐험가</small></div>' +
       '<div class="v-stat"><span>에메랄드</span><b>' + fmt(save.gold) + '</b><small>누적</small></div>' +
-      '<div class="v-stat"><span>캔 블록</span><b>' + fmt(R.mined || 0) + '</b><small>개</small></div>';
+      '<div class="v-stat"><span>캔 블록</span><b>' + fmt(R.mined) + '</b><small>개</small></div>';
     $('vhud').classList.add('hidden');
     $('vquiz').classList.add('hidden');
     $('vreward').classList.add('hidden');
@@ -1993,267 +1961,9 @@
     setTimeout(function () { el.style.borderColor = ''; }, 1200);
   }
 
-  function openPause() {
-    if (!R || R.state !== 'play') return;
-    R.state = 'pause';
-    R.mining = false;
-    $('vpause').classList.remove('hidden');
-  }
-  function closePause() {
-    if (!R || R.state !== 'pause') return;
-    R.state = 'play';
-    $('vpause').classList.add('hidden');
-  }
-
-  /* ---------------------------------------------------------------- 그리기 */
-  function nightAmount() {
-    if (!R) return 0;
-    var t = R.dayT;
-    if (t < 0.06) return 1 - t / 0.06;
-    if (t < 0.48) return 0;
-    if (t < 0.62) return (t - 0.48) / 0.14;
-    if (t < 0.9) return 1;
-    return 1 - (t - 0.9) / 0.1;
-  }
-
-  function draw() {
-    ctx.imageSmoothingEnabled = false;
-    var camX = Math.round(R.cam.x), camY = Math.round(R.cam.y);
-    ctx.drawImage(worldCv, camX, camY, W, H, 0, 0, W, H);
-    if (R.shake > 0) {
-      ctx.save();
-      ctx.translate(rnd(-R.shake * 5, R.shake * 5), rnd(-R.shake * 5, R.shake * 5));
-    }
-    drawDrops(camX, camY);
-    drawMonsters(camX, camY);
-    drawArrows(camX, camY);
-    drawPlayer(camX, camY);
-    drawFx(camX, camY);
-    drawMine(camX, camY);
-    if (R.shake > 0) ctx.restore();
-    drawNight(camX, camY);
-    if (R.hurtT > 0) {
-      ctx.fillStyle = 'rgba(200, 30, 30, ' + (0.28 * R.hurtT / 0.4) + ')';
-      ctx.fillRect(0, 0, W, H);
-    }
-  }
-
-  function drawPlayer(camX, camY) {
-    var p = R.player;
-    var x = p.x - camX, y = p.y - camY;
-    var bob = p.moving ? Math.abs(Math.sin(p.walk * 9)) * 2.5 : 0;
-    if (R.invuln > 0 && Math.floor(R.invuln * 12) % 2 === 0) ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 18, 15, 5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.fill();
-    drawArt('player', x, y + 22 - bob, 3.3, p.face === 'left');
-    if (p.face === 'up') {
-      /* 뒤통수: 머리카락만 덮기 */
-      ctx.fillStyle = '#3b2a17';
-      ctx.fillRect(x - 10, y + 22 - bob - 50, 20, 16);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function drawMonsters(camX, camY) {
-    for (var i = 0; i < R.monsters.length; i++) {
-      var m = R.monsters[i];
-      var base = MTYPE[m.type];
-      var x = m.x - camX, y = m.y - camY;
-      var bob = Math.sin(m.t * 5 + i) * 1.6;
-      ctx.beginPath();
-      ctx.ellipse(x, y + 16, m.r * 0.8, m.r * 0.3, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fill();
-
-      if (m.flash > 0) ctx.globalAlpha = 0.75;
-      drawArt(base.art, x, y + 20 - bob, base.unit, false);
-      ctx.globalAlpha = 1;
-
-      if (m.type === 'creeper' && m.fuse > 0) {
-        var k = Math.min(1, m.fuse / 1.5);
-        ctx.globalAlpha = 0.25 + 0.55 * Math.abs(Math.sin(fuseTick(m)));
-        ctx.beginPath();
-        ctx.arc(x, y - 10, m.r + 8 + k * 12, 0, Math.PI * 2);
-        ctx.fillStyle = '#eaffea';
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-
-      /* 조우 표시 */
-      if (!m.boss) {
-        ctx.fillStyle = 'rgba(0,0,0,0.62)';
-        ctx.fillRect(x - 8, y - m.r - 32, 16, 15);
-        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x - 8.5, y - m.r - 32.5, 17, 16);
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 11px Galmuri11, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('?', x, y - m.r - 20);
-      } else {
-        ctx.fillStyle = 'rgba(160,60,220,0.75)';
-        ctx.fillRect(x - m.r, y - m.r - 30, m.r * 2, 4);
-        ctx.fillStyle = '#e0a6ff';
-        ctx.fillRect(x - m.r, y - m.r - 30, m.r * 2 * (m.hits / m.maxHits), 4);
-      }
-    }
-  }
-
-  function fuseTick(m) { return m.fuse * 22; }
-
-  function drawArrows(camX, camY) {
-    for (var i = 0; i < R.arrows.length; i++) {
-      var a = R.arrows[i];
-      var x = a.x - camX, y = a.y - camY;
-      var ang = Math.atan2(a.vy, a.vx);
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(ang);
-      ctx.fillStyle = '#6d4726';
-      ctx.fillRect(-9, -1, 14, 2);
-      ctx.fillStyle = '#dcdcdc';
-      ctx.fillRect(5, -2, 5, 4);
-      ctx.restore();
-    }
-  }
-
-  function drawDrops(camX, camY) {
-    for (var i = 0; i < R.drops.length; i++) {
-      var d = R.drops[i];
-      var x = d.x - camX, y = d.y - camY + Math.sin(d.t * 8) * 2;
-      var green = d.type === 'emerald';
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(x - 5, y + 6, 10, 3);
-      ctx.fillStyle = green ? '#0e6b3a' : '#116b7e';
-      ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.fillStyle = green ? '#35e07e' : '#5ff0ff';
-      ctx.fillRect(x - 4, y - 4, 6, 5);
-      ctx.fillStyle = green ? '#b6ffd3' : '#e0ffff';
-      ctx.fillRect(x - 3, y - 3, 3, 2);
-    }
-  }
-
-  function drawFx(camX, camY) {
-    for (var i = 0; i < R.fx.length; i++) {
-      var f = R.fx[i];
-      var k = 1 - f.t / f.life;
-      ctx.globalAlpha = Math.max(0, k);
-      ctx.fillStyle = f.color;
-      ctx.fillRect(f.x - camX + f.vx * f.t - 2, f.y - camY + f.vy * f.t - 2, 4, 4);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  function drawMine(camX, camY) {
-    var t = R.state === 'play' ? reachTile() : null;
-    if (!t) return;
-    var x = t.x * TILE - camX, y = t.y * TILE - camY;
-    /* 선택 상자 */
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x, y, TILE, TILE);
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3);
-
-    /* 금이 간 모양 */
-    if (R.mineP > 0 && R.mineX === t.x && R.mineY === t.y) {
-      var stage = clamp(Math.floor(R.mineP * 4), 0, 3);
-      if (stage >= 0) drawCracks(x, y, stage);
-    }
-  }
-
-  function drawCracks(x, y, stage) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 2;
-    var lines = [
-      [[0.5, 0.1], [0.55, 0.42], [0.45, 0.62]],
-      [[0.15, 0.3], [0.42, 0.5], [0.3, 0.85]],
-      [[0.8, 0.2], [0.62, 0.55], [0.75, 0.9]],
-      [[0.1, 0.7], [0.35, 0.6], [0.6, 0.95]]
-    ];
-    for (var i = 0; i <= stage && i < lines.length; i++) {
-      var l = lines[i];
-      ctx.beginPath();
-      ctx.moveTo(x + l[0][0] * TILE, y + l[0][1] * TILE);
-      for (var k = 1; k < l.length; k++) ctx.lineTo(x + l[k][0] * TILE, y + l[k][1] * TILE);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawNight(camX, camY) {
-    var dark = nightAmount() * 0.6;
-    if (dark < 0.02) return;
-    nightCtx.setTransform(1, 0, 0, 1, 0, 0);
-    nightCtx.clearRect(0, 0, W, H);
-    nightCtx.fillStyle = 'rgba(6,10,34,' + dark.toFixed(3) + ')';
-    nightCtx.fillRect(0, 0, W, H);
-    nightCtx.globalCompositeOperation = 'destination-out';
-    punchLight(R.player.x - camX, R.player.y - camY, 120, 0.85);
-    for (var i = 0; i < R.torches.length; i++) {
-      var t = R.torches[i];
-      var sx = t.x * TILE + TILE / 2 - camX;
-      var sy = t.y * TILE + TILE / 2 - camY;
-      if (sx < -160 || sy < -160 || sx > W + 160 || sy > H + 160) continue;
-      punchLight(sx, sy, 150, 1);
-    }
-    nightCtx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(nightCv, 0, 0);
-  }
-
-  function punchLight(x, y, r, strength) {
-    var grad = nightCtx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, 'rgba(0,0,0,' + (0.92 * strength) + ')');
-    grad.addColorStop(0.55, 'rgba(0,0,0,' + (0.6 * strength) + ')');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    nightCtx.fillStyle = grad;
-    nightCtx.beginPath();
-    nightCtx.arc(x, y, r, 0, Math.PI * 2);
-    nightCtx.fill();
-  }
-
-  function drawArt(key, x, bottomY, unit, flip) {
-    var art = ART[key];
-    if (!art) return;
-    var rows = art.rows;
-    var cols = rows[0].length;
-    var wpx = cols * unit, hpx = rows.length * unit;
-    var left = x - wpx / 2;
-    var top = bottomY - hpx;
-    if (flip) {
-      ctx.save();
-      ctx.translate(x, 0);
-      ctx.scale(-1, 1);
-      ctx.translate(-x, 0);
-    }
-    for (var r = 0; r < rows.length; r++) {
-      var line = rows[r];
-      for (var c = 0; c < line.length; c++) {
-        var ch = line.charAt(c);
-        if (ch === '.') continue;
-        var color = art.pal[ch];
-        if (!color) continue;
-        ctx.fillStyle = color;
-        ctx.fillRect(left + c * unit, top + r * unit, unit, unit);
-      }
-    }
-    if (flip) ctx.restore();
-  }
-
   /* ---------------------------------------------------------------- HUD */
-  var HEART_ROWS = [
-    '.##.##.',
-    '#######',
-    '#######',
-    '#######',
-    '.#####.',
-    '..###..',
-    '...#...'
-  ];
+  var HEART_ROWS = ['.##.##.', '#######', '#######', '#######', '.#####.', '..###..', '...#...'];
+  var lastHeartKey = '';
 
   function heartSvg(kind) {
     var cells = '';
@@ -2261,8 +1971,7 @@
       for (var x = 0; x < HEART_ROWS[y].length; x++) {
         if (HEART_ROWS[y].charAt(x) !== '#') continue;
         var col;
-        if (kind === 'full') col = y === 0 || (x === 1 && y === 1) ? '#ff5a4a' : '#e8322b';
-        else if (kind === 'half' && x <= 3) col = '#e8322b';
+        if (kind === 'full') col = (y === 0 || (x === 1 && y === 1)) ? '#ff5a4a' : '#e8322b';
         else col = '#3b1414';
         cells += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + col + '"/>';
       }
@@ -2270,7 +1979,6 @@
     return '<svg class="hp-heart" viewBox="0 0 7 7" shape-rendering="crispEdges">' + cells + '</svg>';
   }
 
-  var lastHeartKey = '';
   function renderHearts() {
     var box = $('vh-hearts');
     if (!box || !R) return;
@@ -2278,24 +1986,45 @@
     if (key === lastHeartKey) return;
     lastHeartKey = key;
     var html = '';
-    for (var i = 0; i < R.maxHp; i++) {
-      html += i < R.hp ? heartSvg('full') : heartSvg('empty');
-    }
+    for (var i = 0; i < R.maxHp; i++) html += i < R.hp ? heartSvg('full') : heartSvg('empty');
     box.innerHTML = html;
   }
 
-  function itemIconCanvas(id) {
-    var item = null;
-    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) item = ITEMS[i];
+  var ITEM_ART = {
+    sword: {
+      pal: { b: '#c8c8c8', B: '#8f8f8f', h: '#6d4726', H: '#4f351d', g: '#a8763f' },
+      rows: ['................', '.............bB.', '............bB..', '...........bB...', '..........bB....', '.........bB.....', '........bB......', '.......bB.......', '......bB........', '.....bB.........', '....gbB.........', '...gHhb.........', '..gHh...........', '.gH.............', '................', '................']
+    },
+    pickaxe: {
+      pal: { b: '#b8b8b8', B: '#7c7c7c', h: '#6d4726', H: '#4f351d' },
+      rows: ['................', '....BBBBBBBB....', '...BbbbbbbbbB...', '...BbB....BbB...', '....B...h...B...', '.......h........', '......h.........', '......h.........', '.....h..........', '.....h..........', '....h...........', '....h...........', '...h............', '...H............', '................', '................']
+    },
+    apple: {
+      pal: { r: '#d8342b', R: '#a81f1a', l: '#7fe04f', s: '#5a3a1c' },
+      rows: ['................', '........s.......', '......ll........', '.....lrrr.......', '....rRrrrr......', '...rRrrrrrr.....', '...rRrrrrrr.....', '...rrrrrrrr.....', '...rrrrrrrr.....', '...rrrrrrrr.....', '....rrrrrr......', '.....rrrr.......', '......rr........', '................', '................', '................']
+    }
+  };
+
+  function iconCanvas(id) {
     var c = makeCanvas(32, 32), g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    if (item && item.kind === 'block') {
-      var src = TEX[item.block] || TEX.grass;
-      g.drawImage(src, 0, 0, 32, 32);
-    } else if (ART[id]) {
-      g.drawImage(artCanvas(id, 2), 0, 0);
+    var item = null;
+    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) item = ITEMS[i];
+    if (item && item.kind === 'block' && atlasCanvas) {
+      var tile = tileFor(item.block, 0);
+      var col = tile % ATLAS_COLS, row = Math.floor(tile / ATLAS_COLS);
+      g.drawImage(atlasCanvas, col * TPX, row * TPX, TPX, TPX, 0, 0, 32, 32);
     } else if (ITEM_ART[id]) {
-      g.drawImage(artCanvas(id, 2), 0, 0);
+      var art = ITEM_ART[id];
+      var u = 2;
+      for (var r = 0; r < art.rows.length; r++) {
+        for (var cc = 0; cc < art.rows[r].length; cc++) {
+          var ch = art.rows[r].charAt(cc);
+          if (ch === '.') continue;
+          g.fillStyle = art.pal[ch];
+          g.fillRect(cc * u, r * u, u, u);
+        }
+      }
     }
     return c;
   }
@@ -2307,18 +2036,17 @@
     for (var i = 0; i < ITEMS.length; i++) {
       var it = ITEMS[i];
       var count = it.kind === 'block' ? (R.inv[it.id] || 0) : null;
-      var cls = 'hb-slot' + (i === R.sel ? ' sel' : '') + (count === 0 ? ' empty' : '');
-      html += '<button class="' + cls + '" data-i="' + i + '"><span class="hb-k">' + (i + 1) + '</span>' +
-        '<canvas width="32" height="32" data-ico="' + it.id + '"></canvas>' +
+      html += '<button class="hb-slot' + (i === R.sel ? ' sel' : '') + (count === 0 ? ' empty' : '') + '" data-i="' + i + '">' +
+        '<span class="hb-k">' + (i + 1) + '</span><canvas width="32" height="32" data-ico="' + it.id + '"></canvas>' +
         (count !== null ? '<span class="hb-n">' + count + '</span>' : '') + '</button>';
     }
     box.innerHTML = html;
     var cvs = box.querySelectorAll('canvas');
     for (var k = 0; k < cvs.length; k++) {
-      var g = cvs[k].getContext('2d');
-      g.imageSmoothingEnabled = false;
-      g.clearRect(0, 0, 32, 32);
-      g.drawImage(itemIconCanvas(cvs[k].getAttribute('data-ico')), 0, 0);
+      var g2 = cvs[k].getContext('2d');
+      g2.imageSmoothingEnabled = false;
+      g2.clearRect(0, 0, 32, 32);
+      g2.drawImage(iconCanvas(cvs[k].getAttribute('data-ico')), 0, 0);
     }
     box.onclick = function (ev) {
       var btn = ev.target.closest('.hb-slot');
@@ -2334,8 +2062,10 @@
     if (it.kind === 'food') { eatApple(); return; }
     R.sel = i;
     R.mining = false;
+    handKey = '';
+    renderHandItem();
     renderHotbar();
-    toast(it.name + (it.kind === 'block' ? ' 선택 · F/놓기 버튼으로 설치' : (it.id === 'pickaxe' ? ' 선택 · 돌·원석을 빠르게 캡니다' : ' 선택')));
+    toast(it.name + (it.kind === 'block' ? ' 선택 · 우클릭/E 로 설치' : ' 선택'));
   }
 
   function eatApple() {
@@ -2368,7 +2098,7 @@
     var bossBox = $('vh-boss');
     if (boss) {
       bossBox.classList.remove('hidden');
-      $('vh-boss-fill').style.width = (boss.hits / boss.maxHits * 100) + '%';
+      $('vh-boss-fill').style.width = (boss.hp / boss.maxHp * 100) + '%';
     } else {
       bossBox.classList.add('hidden');
     }
@@ -2384,7 +2114,6 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2200);
   }
-
   var bannerTimer = null;
   function banner(title, sub) {
     var el = $('v-banner');
@@ -2392,39 +2121,48 @@
     el.innerHTML = escapeHtml(title) + (sub ? '<small>' + escapeHtml(sub) + '</small>' : '');
     el.classList.remove('hidden');
     if (bannerTimer) clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(function () { el.classList.add('hidden'); }, 1900);
+    bannerTimer = setTimeout(function () { el.classList.add('hidden'); }, 1800);
   }
 
-  /* ---------------------------------------------------------------- 입력 */
-  function canvasPos(ev) {
-    var rect = canvas.getBoundingClientRect();
-    var t = (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]);
-    var cx = (t ? t.clientX : ev.clientX) - rect.left;
-    var cy = (t ? t.clientY : ev.clientY) - rect.top;
-    return { x: (cx / rect.width) * W, y: (cy / rect.height) * H };
+  /* ---------------------------------------------------------------- 포인터 */
+  function requestPointer() {
+    if (isTouch || !useLock || !canvas || R && R.state !== 'play') return;
+    try {
+      var p = canvas.requestPointerLock();
+      if (p && p.catch) p.catch(function () { });
+    } catch (e) { }
+  }
+  function releasePointer() {
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { }
   }
 
-  function setAim(p) {
-    if (!R || !p) return;
-    var wx = p.x + R.cam.x, wy = p.y + R.cam.y;
-    var tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
-    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
-    R.aimTile = { x: tx, y: ty };
-    R.aimActive = true;
-    var f = Math.atan2(ty * TILE + TILE / 2 - R.player.y, tx * TILE + TILE / 2 - R.player.x);
-    R.player.face = Math.abs(Math.cos(f)) > Math.abs(Math.sin(f))
-      ? (Math.cos(f) > 0 ? 'right' : 'left')
-      : (Math.sin(f) > 0 ? 'down' : 'up');
+  function onPointerLockChange() {
+    var locked = document.pointerLockElement === canvas;
+    var hint = $('mc-lockhint');
+    if (hint) hint.classList.toggle('hidden', locked || isTouch);
+    if (!locked && R && R.state === 'play' && !isTouch) openPause();
+  }
+
+  function openPause() {
+    if (!R || R.state !== 'play') return;
+    R.state = 'pause';
+    R.mining = false;
+    releasePointer();
+    $('vpause').classList.remove('hidden');
+  }
+  function closePause() {
+    if (!R || R.state !== 'pause') return;
+    R.state = 'play';
+    $('vpause').classList.add('hidden');
+    requestPointer();
   }
 
   function bindInput() {
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+
     document.addEventListener('keydown', function (ev) {
       var k = ev.key;
-      if (k === 'Escape') {
-        if (!$('vpause').classList.contains('hidden')) closePause();
-        else openPause();
-        return;
-      }
+      if (k === 'Escape') return;
       if (k === 'm' || k === 'M') { Sound.setOn(!Sound.getOn()); return; }
       if (quizOpen) {
         if (k === 'Enter' && Q && Q.answered) { ev.preventDefault(); closeQuiz(); return; }
@@ -2436,17 +2174,13 @@
         return;
       }
       if (!R || R.state !== 'play') return;
-
       if (k === 'w' || k === 'W' || k === 'ArrowUp') { keys.up = true; ev.preventDefault(); }
       if (k === 's' || k === 'S' || k === 'ArrowDown') { keys.down = true; ev.preventDefault(); }
       if (k === 'a' || k === 'A' || k === 'ArrowLeft') { keys.left = true; ev.preventDefault(); }
       if (k === 'd' || k === 'D' || k === 'ArrowRight') { keys.right = true; ev.preventDefault(); }
-      if (k === ' ') {
-        ev.preventDefault();
-        if (!ev.repeat) R.mining = true;
-      }
-      if (k === 'f' || k === 'F') { ev.preventDefault(); placeBlock(); }
-      if (k >= '1' && k <= '9') { selectSlot(Number(k) - 1); }
+      if (k === ' ') { keys.jump = true; ev.preventDefault(); }
+      if (k === 'e' || k === 'E') { ev.preventDefault(); placeBlock(); }
+      if (k >= '1' && k <= '9') selectSlot(Number(k) - 1);
     });
 
     document.addEventListener('keyup', function (ev) {
@@ -2455,62 +2189,87 @@
       if (k === 's' || k === 'S' || k === 'ArrowDown') keys.down = false;
       if (k === 'a' || k === 'A' || k === 'ArrowLeft') keys.left = false;
       if (k === 'd' || k === 'D' || k === 'ArrowRight') keys.right = false;
-      if (k === ' ') R.mining = false;
+      if (k === ' ') keys.jump = false;
     });
 
-    /* 캔버스: 누르고 있으면 캐기, 우클릭은 설치 */
-    function down(ev) {
-      if (!R || R.state !== 'play') return;
-      if (ev.button === 2) { ev.preventDefault(); placeBlock(); return; }
-      setAim(canvasPos(ev));
-      R.mining = true;
-      if (ev.preventDefault) ev.preventDefault();
-    }
-    function move(ev) {
-      if (!R || R.state !== 'play') return;
-      setAim(canvasPos(ev));
-      if (R.mining && ev.preventDefault) ev.preventDefault();
-    }
-    function up() { if (R) R.mining = false; }
-    canvas.addEventListener('mousedown', down);
-    canvas.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-    canvas.addEventListener('touchstart', down, { passive: false });
-    canvas.addEventListener('touchmove', move, { passive: false });
-    window.addEventListener('touchend', up, { passive: false });
+    document.addEventListener('mousemove', function (ev) {
+      if (document.pointerLockElement !== canvas || !R || R.state !== 'play') return;
+      P.yaw -= ev.movementX * 0.0024;
+      P.pitch = clamp(P.pitch - ev.movementY * 0.0024, -1.55, 1.55);
+    });
+
+    canvas.addEventListener('mousedown', function (ev) {
+      if (!R) return;
+      if (R.state !== 'play') return;
+      if (!isTouch && !document.pointerLockElement) { requestPointer(); return; }
+      if (ev.button === 0) { R.mining = true; R.swing = 1; }
+      else if (ev.button === 2) { ev.preventDefault(); placeBlock(); }
+    });
+    window.addEventListener('mouseup', function (ev) {
+      if (R && ev.button === 0) R.mining = false;
+    });
     canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
 
-    /* 캐기 / 놓기 버튼 */
+    /* 터치 시점 회전 */
+    var lookId = null, lookX = 0, lookY = 0;
+    canvas.addEventListener('touchstart', function (ev) {
+      if (!R || R.state !== 'play') return;
+      if (ev.touches.length === 1) {
+        lookId = ev.touches[0].identifier;
+        lookX = ev.touches[0].clientX;
+        lookY = ev.touches[0].clientY;
+      }
+      ev.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener('touchmove', function (ev) {
+      if (!R || R.state !== 'play' || lookId === null) return;
+      for (var i = 0; i < ev.touches.length; i++) {
+        var t = ev.touches[i];
+        if (t.identifier !== lookId) continue;
+        var dx = t.clientX - lookX, dy = t.clientY - lookY;
+        lookX = t.clientX; lookY = t.clientY;
+        P.yaw -= dx * 0.006;
+        P.pitch = clamp(P.pitch - dy * 0.006, -1.5, 1.5);
+      }
+      ev.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener('touchend', function (ev) {
+      if (ev.touches.length === 0) lookId = null;
+    });
+
+    /* 버튼 */
     var mineBtn = $('btn-mine');
-    function mineOn(ev) {
+    mineBtn.addEventListener('pointerdown', function (ev) {
       ev.preventDefault();
       if (!R || R.state !== 'play') return;
       R.mining = true;
+      R.swing = 1;
       mineBtn.classList.add('on');
-    }
-    function mineOff(ev) {
-      if (ev && ev.preventDefault) ev.preventDefault();
-      if (R) R.mining = false;
-      mineBtn.classList.remove('on');
-    }
-    mineBtn.addEventListener('pointerdown', mineOn);
-    mineBtn.addEventListener('pointerup', mineOff);
-    mineBtn.addEventListener('pointerleave', mineOff);
-    mineBtn.addEventListener('pointercancel', mineOff);
+    });
+    function stopMine() { if (R) R.mining = false; mineBtn.classList.remove('on'); }
+    mineBtn.addEventListener('pointerup', stopMine);
+    mineBtn.addEventListener('pointerleave', stopMine);
+    mineBtn.addEventListener('pointercancel', stopMine);
+
     $('btn-place').addEventListener('pointerdown', function (ev) { ev.preventDefault(); placeBlock(); });
+    var jumpBtn = $('btn-jump');
+    jumpBtn.addEventListener('pointerdown', function (ev) { ev.preventDefault(); keys.jump = true; jumpBtn.classList.add('on'); });
+    function stopJump() { keys.jump = false; jumpBtn.classList.remove('on'); }
+    jumpBtn.addEventListener('pointerup', stopJump);
+    jumpBtn.addEventListener('pointerleave', stopJump);
+    jumpBtn.addEventListener('pointercancel', stopJump);
 
     /* 조이스틱 */
     var joy = $('joy'), knob = $('joy-knob');
     var joyId = null, joyCenter = null;
-    function joyStart(ev) {
+    joy.addEventListener('pointerdown', function (ev) {
       ev.preventDefault();
       var r = joy.getBoundingClientRect();
       joyCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
       joyId = ev.pointerId;
       try { joy.setPointerCapture(joyId); } catch (e) { }
-      joyMove(ev);
-    }
-    function joyMove(ev) {
+    });
+    joy.addEventListener('pointermove', function (ev) {
       if (joyId === null || !joyCenter || !R) return;
       ev.preventDefault();
       var dx = ev.clientX - joyCenter.x, dy = ev.clientY - joyCenter.y;
@@ -2520,16 +2279,13 @@
       var nx = (dx / d) * k, ny = (dy / d) * k;
       knob.style.transform = 'translate(' + (nx * max) + 'px,' + (ny * max) + 'px)';
       R.joy = { dx: Math.abs(nx) < 0.18 ? 0 : nx, dy: Math.abs(ny) < 0.18 ? 0 : ny };
-    }
+    });
     function joyEnd(ev) {
       if (ev && ev.preventDefault) ev.preventDefault();
-      joyId = null;
-      joyCenter = null;
+      joyId = null; joyCenter = null;
       knob.style.transform = '';
       if (R) R.joy = { dx: 0, dy: 0 };
     }
-    joy.addEventListener('pointerdown', joyStart);
-    joy.addEventListener('pointermove', joyMove);
     joy.addEventListener('pointerup', joyEnd);
     joy.addEventListener('pointercancel', joyEnd);
     joy.addEventListener('pointerleave', joyEnd);
@@ -2548,8 +2304,6 @@
       $('vresult').classList.add('hidden');
       $('vstart').classList.remove('hidden');
       $('vhud').classList.add('hidden');
-      R = null;
-      updateRecordLine();
     });
 
     document.addEventListener('visibilitychange', function () {
@@ -2596,43 +2350,36 @@
 
   /* ---------------------------------------------------------------- 부트 */
   function boot() {
-    canvas = $('mc');
-    ctx = canvas.getContext('2d');
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-
-    nightCv = makeCanvas(W, H);
-    nightCtx = nightCv.getContext('2d');
-
-    buildTextures();
-    genWorld();
-    bakeWorld();
+    if (!THREE) {
+      var startBtn = $('v-btn-start');
+      if (startBtn) { startBtn.disabled = true; startBtn.textContent = '3D를 불러오지 못했어요'; }
+      return;
+    }
+    isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    if (isTouch) $('mc-lockhint').classList.add('hidden');
 
     loadSave();
     loadProfile();
     loadProgress();
 
-    Sound.setOn(!save.mute);
+    loadTextures(function () {
+      initThree();
+      R = newRun();
+      P = R.player;
+      updateHud();
+      renderHotbar();
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(frame);
+    });
+
     bindStart();
     bindInput();
     updateMute();
     setBadge(SYNC ? (SYNC.config().configured ? 'idle' : 'local') : 'local');
 
-    R = newRun();
-    R.torches = findTorches();
-    R.cam.x = clamp(R.player.x - W / 2, 0, WORLD_W - W);
-    R.cam.y = clamp(R.player.y - H / 2, 0, WORLD_H - H);
-    updateHud();
-
     if (SYNC) {
       if (profile.name) {
-        setTimeout(function () {
-          pullAdmin();
-          publish();
-        }, 800);
+        setTimeout(function () { pullAdmin(); publish(); }, 800);
       }
       hbTimer = setInterval(function () {
         pullAdmin();
@@ -2640,28 +2387,6 @@
       }, HEARTBEAT_MS);
       adminTimer = setInterval(pullAdmin, ADMIN_POLL_MS);
     }
-
-    var last = performance.now();
-    var hudAcc = 0;
-    function frame(now) {
-      var dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      if (R) {
-        update(dt);
-        var tx = clamp(R.player.x - W / 2, 0, WORLD_W - W);
-        var ty = clamp(R.player.y - H / 2, 0, WORLD_H - H);
-        R.cam.x += (tx - R.cam.x) * Math.min(1, dt * 9);
-        R.cam.y += (ty - R.cam.y) * Math.min(1, dt * 9);
-        draw();
-      }
-      hudAcc += dt;
-      if (hudAcc > 0.25) {
-        hudAcc = 0;
-        if (R && R.state === 'play') updateHud();
-      }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
