@@ -8,7 +8,7 @@
 <meta name="description" content="블록으로 된 세계를 탐험하는 6학년 2학기 사회 학습 게임. 초원·숲·사막·설원·돌산을 누비고 블록을 캐며, 몬스터를 만날 때마다 사회 문제를 풀어 물리칩니다." />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/quiple/galmuri/dist/galmuri.css" />
-<link rel="stylesheet" href="social.css?v=3" />
+<link rel="stylesheet" href="social.css?v=4" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%235a8f3a'/><rect x='8' y='8' width='20' height='20' fill='%237cc04f'/><rect x='36' y='8' width='20' height='20' fill='%238a5a34'/><rect x='8' y='36' width='20' height='20' fill='%238a5a34'/><rect x='36' y='36' width='20' height='20' fill='%237cc04f'/></svg>" />
 </head>
 <body class="mc">
@@ -40,7 +40,7 @@
       <div class="mc-toast hidden" id="v-toast"></div>
       <div class="mc-hint">WASD·방향키 이동 · 스페이스(꾹) 블록 캐기 · 1~9 아이템 · F/우클릭 설치 · 몬스터를 만나면 사회 문제!</div>
 
-      <div class="mc-joy" id="joy"><div class="joy-knob" id="joy-knob"></div></div>
+      <div class="mc-joy" id="joy" role="button" tabindex="-1" aria-label="이동 조이스틱"><div class="joy-knob" id="joy-knob" aria-hidden="true"></div></div>
       <div class="mc-actions">
         <button class="mc-act" id="btn-mine"><i>⛏</i><span>캐기</span></button>
         <button class="mc-act place" id="btn-place"><i>▣</i><span>놓기</span></button>
@@ -167,6 +167,6 @@
 </div>
 <script src="sync.js?v=18"></script>
 <script src="social-questions.js?v=3"></script>
-<script src="social.js?v=8"></script>
+<script src="social.js?v=9"></script>
 </body>
 </html>

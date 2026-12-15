@@ -408,9 +408,9 @@
     /* 눈 */
     TEX.snow = texFrom(function (x, y) {
       var r = hash2(x, y, 13);
-      if (r < 0.1) return '#c9d9e8';
-      if (r < 0.55) return '#e3edf7';
-      if (r < 0.9) return '#eff6fc';
+      if (r < 0.1) return '#bfd2e6';
+      if (r < 0.45) return '#dbe8f4';
+      if (r < 0.82) return '#eef5fc';
       return '#ffffff';
     });
 
@@ -430,32 +430,41 @@
 
     /* 원목 */
     TEX.log = texFrom(function (x, y) {
-      var r = hash2(x, y, 29);
-      if (x % 4 === 0) return '#4f351d';
-      if (r < 0.25) return '#6d4726';
-      if (r < 0.75) return '#85562e';
-      return '#96653a';
+      var n = hash2(x, y, 29);
+      var col;
+      if (n < 0.14) col = '#4f351d';
+      else if (n < 0.5) col = '#6d4726';
+      else if (n < 0.85) col = '#85562e';
+      else col = '#96653a';
+      /* 나뭇결 — 폭이 제각각인 세로 줄기 */
+      if (x === 2 || x === 6 || x === 11 || x === 14) col = n < 0.55 ? '#57391d' : '#6a4423';
+      if (x === 3 && (y % 5 === 1)) col = '#57391d';
+      return col;
     });
     (function () {
       var g = TEX.log.getContext('2d');
-      pix(g, 11, 1, 1, 14, '#5c3c20');
-      pix(g, 5, 2, 1, 11, '#5c3c20');
-      pix(g, 7, 4, 2, 2, '#a8763f');
-      pix(g, 7, 9, 2, 2, '#a8763f');
+      pix(g, 7, 3, 2, 2, '#a8763f');
+      pix(g, 7, 4, 1, 1, '#c08d4d');
+      pix(g, 8, 11, 2, 2, '#8a5a34');
+      pix(g, 9, 12, 1, 1, '#57391d');
     })();
 
     /* 나뭇잎 */
     TEX.leaves = texFrom(function (x, y) {
       var r = hash2(x, y, 31);
-      if (r < 0.16) return '#1f4a1a';
-      if (r < 0.45) return '#2d6423';
-      if (r < 0.78) return '#3a7d2b';
-      return '#4c9436';
+      if (r < 0.12) return '#14380f';
+      if (r < 0.4) return '#2b6420';
+      if (r < 0.7) return '#3d862c';
+      if (r < 0.92) return '#51a03a';
+      return '#68b84c';
     });
     (function () {
       var g = TEX.leaves.getContext('2d');
       var holes = [[3, 3], [10, 5], [6, 10], [12, 12], [1, 9]];
-      for (var i = 0; i < holes.length; i++) pix(g, holes[i][0], holes[i][1], 2, 2, '#173a14');
+      for (var i = 0; i < holes.length; i++) pix(g, holes[i][0], holes[i][1], 2, 2, '#12300e');
+      pix(g, 4, 1, 2, 1, '#7cc95a');
+      pix(g, 9, 8, 2, 1, '#7cc95a');
+      pix(g, 2, 13, 2, 1, '#7cc95a');
     })();
 
     /* 동굴 바닥 */
@@ -1281,7 +1290,7 @@
     m.flash = 0.45;
     if (m.hits <= 0) {
       killMonster(m);
-      return m.boss ? '엔더맨을 쓰러뜨렸습니다!' : (MTYPE[m.type].label + '을(를) 한 방에 처치했습니다!');
+      return m.boss ? '엔더맨을 쓰러뜨렸습니다!' : (MTYPE[m.type].label + ' 처치! 한 방에 쓰러뜨렸습니다.');
     }
     addFx(m.x, m.y, '#d9a6ff', 22);
     banner('크리티컬!', '남은 약점 ' + m.hits + '개');
@@ -1505,10 +1514,10 @@
 
   /* ---------------------------------------------------------------- 몬스터 */
   var MTYPE = {
-    zombie: { r: 20, hits: 1, speed: 40, label: '좀비', art: 'zombie', unit: 2.6 },
-    creeper: { r: 20, hits: 1, speed: 52, label: '크리퍼', art: 'creeper', unit: 2.6 },
-    skeleton: { r: 19, hits: 1, speed: 34, label: '스켈레톤', art: 'skeleton', unit: 2.5, shoot: 2.6 },
-    enderman: { r: 24, hits: 3, speed: 48, label: '엔더맨', art: 'enderman', unit: 3.1, boss: true }
+    zombie: { r: 20, hits: 1, speed: 40, label: '좀비', art: 'zombie', unit: 3.2 },
+    creeper: { r: 20, hits: 1, speed: 52, label: '크리퍼', art: 'creeper', unit: 3.2 },
+    skeleton: { r: 19, hits: 1, speed: 34, label: '스켈레톤', art: 'skeleton', unit: 3.0, shoot: 2.6 },
+    enderman: { r: 24, hits: 3, speed: 48, label: '엔더맨', art: 'enderman', unit: 3.9, boss: true }
   };
 
   function blockedAt(px, py, r) {
@@ -2034,11 +2043,11 @@
     ctx.ellipse(x, y + 18, 15, 5, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.fill();
-    drawArt('player', x, y + 22 - bob, 2.6, p.face === 'left');
+    drawArt('player', x, y + 22 - bob, 3.3, p.face === 'left');
     if (p.face === 'up') {
       /* 뒤통수: 머리카락만 덮기 */
       ctx.fillStyle = '#3b2a17';
-      ctx.fillRect(x - 9, y + 22 - bob - 40, 18, 14);
+      ctx.fillRect(x - 10, y + 22 - bob - 50, 20, 16);
     }
     ctx.globalAlpha = 1;
   }
