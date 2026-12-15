@@ -856,8 +856,6 @@
     buildHand();
     buildClouds();
 
-    /* 디버그 훅 (개발 확인용) */
-    window.__mcDebug = { scene: scene, camera: camera, renderer: renderer, atlas: atlasTex, matOpaque: matOpaque, matWater: matWater, hemi: hemiLight, sun: sunLight };
 
     window.addEventListener('resize', onResize);
     onResize();
@@ -1316,6 +1314,9 @@
     R.pendingMonster = null;
     $('vquiz').classList.add('hidden');
     if (R.state === 'quiz') R.state = 'play';
+    R.invuln = Math.max(R.invuln, 3.2);
+    /* 방금 싸운 자리에서 바로 또 만나지 않도록 주변 몬스터를 밀어냅니다 */
+    for (var i = 0; i < R.monsters.length; i++) pushAway(R.monsters[i], 11, 13);
     updateHud();
     requestPointer();
     checkWaveClear();
@@ -1323,10 +1324,10 @@
 
   /* ---------------------------------------------------------------- 몬스터 */
   var MTYPE = {
-    zombie: { hp: 1, speed: 1.9, label: '좀비' },
-    creeper: { hp: 1, speed: 2.3, label: '크리퍼' },
-    skeleton: { hp: 1, speed: 1.7, label: '스켈레톤' },
-    enderman: { hp: 3, speed: 2.2, label: '엔더맨', boss: true }
+    zombie: { hp: 1, speed: 1.5, label: '좀비' },
+    creeper: { hp: 1, speed: 1.9, label: '크리퍼' },
+    skeleton: { hp: 1, speed: 1.4, label: '스켈레톤' },
+    enderman: { hp: 3, speed: 1.8, label: '엔더맨', boss: true }
   };
 
   function boxMesh(w, h, d, color) {
@@ -1386,7 +1387,7 @@
   }
 
   function spawnMonster(type) {
-    var pos = findSpawn(11, 26);
+    var pos = findSpawn(18, 34);
     if (!pos) return;
     var g = makeMonster(type);
     g.position.set(pos.x, pos.y, pos.z);
@@ -1457,6 +1458,15 @@
     var d = Math.sqrt(dx * dx + dz * dz) || 1;
     m.mesh.position.x = m.mesh.position.x + (dx / d) * 3.2;
     m.mesh.position.z = m.mesh.position.z + (dz / d) * 3.2;
+    m.mesh.position.y = heightAt(m.mesh.position.x, m.mesh.position.z) + 1;
+  }
+
+  function pushAway(m, near, to) {
+    var dx = m.mesh.position.x - P.x, dz = m.mesh.position.z - P.z;
+    var d = Math.sqrt(dx * dx + dz * dz) || 1;
+    if (d > near) return;
+    m.mesh.position.x = P.x + (dx / d) * to;
+    m.mesh.position.z = P.z + (dz / d) * to;
     m.mesh.position.y = heightAt(m.mesh.position.x, m.mesh.position.z) + 1;
   }
 
@@ -1844,7 +1854,7 @@
       if (n >= 2 && r < 0.34) type = 'creeper';
       else if (n >= 2 && r < 0.6) type = 'skeleton';
       else if (r < 0.22) type = 'creeper';
-      q.push({ type: type, gap: Math.max(2.6, 5.2 - n * 0.3) });
+      q.push({ type: type, gap: Math.max(4.5, 8.5 - n * 0.5) });
     }
     if (n === 4 || n === 6) q.push({ type: 'enderman', gap: 3 });
     return q;
