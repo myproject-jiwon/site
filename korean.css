@@ -655,6 +655,7 @@ body.story {
 .kp-actions { display: flex; flex-direction: column; gap: 9px; }
 
 @media (max-width: 780px) {
+  #khud { padding-top: 46px; }
   .k-panel { padding: 22px 18px 18px; border-radius: 20px; }
   .k-form { grid-template-columns: 1fr; }
   .kq-choices { grid-template-columns: 1fr; }
