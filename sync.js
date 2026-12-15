@@ -195,8 +195,11 @@
 
   var QUIZ_DDL =
     'CREATE TABLE IF NOT EXISTS quiz_logs (' +
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT, name TEXT, class_code TEXT, unit TEXT, ' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT, name TEXT, class_code TEXT, subject TEXT DEFAULT \'\', unit TEXT, ' +
     'question TEXT, chosen_answer TEXT, correct_answer TEXT, is_first_try INTEGER, created_at INTEGER)';
+
+  /* 문제 기록도 과목을 함께 남깁니다(수학·사회·국어). 없으면 열만 덧붙입니다. */
+  var QUIZ_ADD_COLUMNS = [['subject', 'TEXT DEFAULT \'\'']];
 
   /* 기존에 만들어진 players 테이블이 있으면 빠진 열만 덧붙입니다. */
   var ADD_COLUMNS = [
@@ -217,7 +220,8 @@
       { sql: PLAYERS_DDL },
       { sql: EVENTS_DDL },
       { sql: QUIZ_DDL },
-      { sql: 'PRAGMA table_info(players)' }
+      { sql: 'PRAGMA table_info(players)' },
+      { sql: 'PRAGMA table_info(quiz_logs)' }
     ]).then(function (results) {
       var info = rowsOf(results[3]);
       var have = {};
@@ -226,6 +230,14 @@
       for (var j = 0; j < ADD_COLUMNS.length; j++) {
         if (!have[ADD_COLUMNS[j][0]]) {
           alters.push({ sql: 'ALTER TABLE players ADD COLUMN ' + ADD_COLUMNS[j][0] + ' ' + ADD_COLUMNS[j][1] });
+        }
+      }
+      var qInfo = rowsOf(results[4]);
+      var qHave = {};
+      for (var q = 0; q < qInfo.length; q++) qHave[qInfo[q].name] = true;
+      for (var k = 0; k < QUIZ_ADD_COLUMNS.length; k++) {
+        if (!qHave[QUIZ_ADD_COLUMNS[k][0]]) {
+          alters.push({ sql: 'ALTER TABLE quiz_logs ADD COLUMN ' + QUIZ_ADD_COLUMNS[k][0] + ' ' + QUIZ_ADD_COLUMNS[k][1] });
         }
       }
       if (!alters.length) return true;
@@ -370,10 +382,11 @@
   function logQuiz(row) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'INSERT INTO quiz_logs (player_id, name, class_code, unit, question, chosen_answer, ' +
-          'correct_answer, is_first_try, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        sql: 'INSERT INTO quiz_logs (player_id, name, class_code, subject, unit, question, chosen_answer, ' +
+          'correct_answer, is_first_try, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
         args: [
-          row.playerId || pid(), row.name || '', row.classCode || '', row.unit || '',
+          row.playerId || pid(), row.name || '', row.classCode || '', row.subject || '',
+          row.unit || '',
           String(row.question || '').slice(0, 240),
           String(row.chosen || '').slice(0, 80),
           String(row.correct || '').slice(0, 80),

@@ -392,6 +392,8 @@ body.voyage {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   padding: 4px 9px;
+  line-height: 1.35;
+  max-width: 74%;
   border-radius: 999px;
   background: #e6f6fd;
   color: #0b6b91;

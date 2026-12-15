@@ -25,6 +25,15 @@
   function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
   function fmt(n) { return Math.round(n).toLocaleString('ko-KR'); }
 
+  /* 전투 공격력에 쓰는 선장 레벨. 레벨이 끝없이 오르면 웨이브가 순식간에 끝나므로
+     상한(10)을 두고, 그 위로는 완만한 로그 곡선으로만 조금씩 더해 줍니다. */
+  var POWER_LEVEL_CAP = 10;
+  function powerLevel() {
+    var lv = Math.max(1, save.level);
+    if (lv <= POWER_LEVEL_CAP) return lv;
+    return POWER_LEVEL_CAP + Math.log(lv - POWER_LEVEL_CAP + 1) / Math.LN2;
+  }
+
   function shuffle(arr) {
     var a = arr.slice();
     for (var i = a.length - 1; i > 0; i--) {
@@ -240,6 +249,7 @@
     try {
       SYNC.logQuiz({
         playerId: pidSocial(), name: profile.name, classCode: profile.group,
+        subject: 'social',
         unit: prob.unit,
         question: probText(prob),
         chosen: chosen || '',
@@ -380,7 +390,9 @@
     Q = buildQuiz(raw);
     quizOpen = true;
     $('vquiz').classList.remove('hidden');
-    $('vq-unit').textContent = '6학년 2학기 사회 · ' + (BANK.unitById(raw.unit) ? BANK.unitById(raw.unit).no + '단원' : '');
+    var rawUnit = BANK.unitById(raw.unit);
+    $('vq-unit').textContent = '6학년 2학기 사회 · ' + (rawUnit ? rawUnit.no + '단원' : '') +
+      (raw.sub ? ' ' + raw.sub : '');
     $('vq-type').textContent = TYPE_LABEL[raw.t] || '문제';
     $('vq-q').innerHTML = renderQuestion(Q);
     $('vq-explain').className = 'vq-explain hidden';
@@ -678,7 +690,7 @@
       reps.forEach(function (p) { p.hp = Math.min(p.max, p.hp + 14); });
       msg = '정답 보급 · 거점을 14 수리했습니다';
     } else if (kind === 1) {
-      R.cannon += 0.14;
+      R.cannon = Math.min(2.6, R.cannon + 0.14);
       msg = '정답 보급 · 대포 공격력이 올랐습니다';
     } else {
       save.gold += 25;
@@ -707,7 +719,7 @@
       if (!btn) return;
       var i = Number(btn.getAttribute('data-i'));
       if (i === 0) R.ports.forEach(function (p) { if (p.alive) p.hp = Math.min(p.max, p.hp + 40); });
-      else if (i === 1) R.cannon += 0.25;
+      else if (i === 1) R.cannon = Math.min(2.6, R.cannon + 0.25);
       else { R.speed += 0.12; R.fireRate += 0.10; }
       $('vreward').classList.add('hidden');
       Sound.wave();
@@ -842,7 +854,7 @@
     var near = nearestEnemy(470);
     if (near && s.fireCd <= 0) {
       s.fireCd = 0.44 / R.fireRate;
-      fireBullet(s.x, s.y, near.x, near.y, (11 + save.level * 1.3) * R.cannon, 6, 640);
+      fireBullet(s.x, s.y, near.x, near.y, (11 + powerLevel() * 1.3) * R.cannon, 6, 640);
       Sound.fire();
     }
 
@@ -999,7 +1011,7 @@
     if (!R || R.state !== 'play') return;
     if (R.ship.heavyCd > 0) return;
     R.ship.heavyCd = 1.35;
-    var dmg = (24 + save.level * 2) * R.cannon;
+    var dmg = (24 + powerLevel() * 2) * R.cannon;
     var dx = tx - R.ship.x, dy = ty - R.ship.y;
     var d = Math.sqrt(dx * dx + dy * dy) || 1;
     var speed = 560;

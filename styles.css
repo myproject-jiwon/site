@@ -1755,6 +1755,7 @@ body.admin::before {
 .adm-btn.quick:hover { background: rgba(232, 194, 104, 0.16); }
 .chip.subject { border-color: rgba(109, 183, 255, 0.32); background: rgba(109, 183, 255, 0.1); color: #a8d2ff; }
 .chip.subject.social { border-color: rgba(88, 214, 141, 0.34); background: rgba(88, 214, 141, 0.1); color: #9be7b4; }
+.chip.subject.korean { border-color: rgba(240, 170, 110, 0.4); background: rgba(240, 170, 110, 0.12); color: #ffd0a8; }
 .unit-group-label {
   margin: 12px 0 6px;
   font-size: 9.5px;

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
-<meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=17" />
+<meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 수학·사회·국어 단원별 정답률을 확인합니다." />
+<link rel="stylesheet" href="styles.css?v=19" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 </head>
 <body class="admin">
@@ -16,7 +16,7 @@
     <a class="adm-mark" href="index.html" title="게임으로 돌아가기">✦</a>
     <div class="adm-title">
       <h1>아르카나 게이트 <span>· 선생님 관리실</span></h1>
-      <p id="adm-sub">학생들의 플레이 상황과 6학년 2학기 단원별 정답률을 실시간으로 확인합니다.</p>
+      <p id="adm-sub">학생들의 플레이 상황과 6학년 2학기 수학·사회·국어 단원별 정답률을 실시간으로 확인합니다.</p>
     </div>
     <div class="adm-tools">
       <span class="adm-badge" id="adm-mode">연결 확인 중</span>
@@ -51,7 +51,7 @@
   <section class="adm-panel">
     <div class="adm-head">
       <h2>단원별 취약점</h2>
-      <span class="adm-note">6개 단원 · 평균 첫 시도 정답률</span>
+      <span class="adm-note">수학 6 · 사회 3 · 국어 3 단원 · 평균 첫 시도 정답률</span>
     </div>
     <div class="adm-units" id="adm-units"></div>
   </section>
@@ -61,9 +61,10 @@
       <h2>학생별 정답률</h2>
       <div class="adm-filters">
         <select class="adm-select" id="f-subject" aria-label="과목 필터">
-          <option value="">수학 + 사회</option>
+          <option value="">수학 + 사회 + 국어</option>
           <option value="math">수학</option>
           <option value="social">사회</option>
+          <option value="korean">국어</option>
         </select>
         <select class="adm-select" id="f-class" aria-label="반 코드 필터"></select>
         <select class="adm-select" id="f-unit" aria-label="단원 필터"></select>
@@ -78,7 +79,7 @@
   </section>
 
   <footer class="adm-footer">
-    과목 선택 화면(<a href="index.html">index.html</a>)의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="math.html">수학 · 아르카나 게이트</a> · <a href="social.html">사회 · 항로 수호대</a><br />
+    과목 선택 화면(<a href="index.html">index.html</a>)의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="math.html">수학 · 아르카나 게이트</a> · <a href="social.html">사회 · 항로 수호대</a> · <a href="korean.html">국어 · 문장 수호대</a><br />
     문제 기록은 학생 기기별로 쌓입니다. 하트비트가 20초 넘게 끊기면 접속 목록에서 빠집니다.
   </footer>
 </div>
@@ -87,7 +88,7 @@
   <div class="modal adm-modal" id="adm-modal-body"></div>
 </div>
 
-<script src="sync.js?v=16"></script>
+<script src="sync.js?v=18"></script>
 <script>
 (function () {
   'use strict';
@@ -106,17 +107,24 @@
     { id: 'ratio', no: 4, name: '비례식과 비례배분', short: '비례', subject: 'math' },
     { id: 'circle', no: 5, name: '원의 넓이', short: '원', subject: 'math' },
     { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', short: '입체', subject: 'math' },
-    { id: 'soc1', no: 1, name: '세계 여러 나라의 자연과 문화', short: '자연·문화', subject: 'social' },
-    { id: 'soc2', no: 2, name: '세계 속 우리 경제와 세계화', short: '경제·세계화', subject: 'social' },
-    { id: 'soc3', no: 3, name: '통일 한국과 지구촌 평화', short: '통일·평화', subject: 'social' }
+    { id: 'soc1', no: 1, name: '세계의 자연환경', short: '자연환경', subject: 'social' },
+    { id: 'soc2', no: 2, name: '시장경제와 국가 간 거래', short: '경제·무역', subject: 'social' },
+    { id: 'soc3', no: 3, name: '지구촌 사람들', short: '지구촌', subject: 'social' },
+    { id: 'kor1', no: 1, name: '매체 이용 습관을 돌아봐요', short: '매체 생활', subject: 'korean' },
+    { id: 'kor2', no: 2, name: '소중한 우리말', short: '우리말', subject: 'korean' },
+    { id: 'kor3', no: 3, name: '매체 언어와 기사문', short: '기사문', subject: 'korean' }
   ];
+
+  var SUBJECT_LABEL = { math: '수학', social: '사회', korean: '국어' };
 
   function subjectOf(p) {
     if (p && p.subject === 'social') return 'social';
+    if (p && p.subject === 'korean') return 'korean';
     if (p && String(p.unit || '').indexOf('soc') === 0) return 'social';
+    if (p && String(p.unit || '').indexOf('kor') === 0) return 'korean';
     return 'math';
   }
-  function subjectLabel(p) { return subjectOf(p) === 'social' ? '사회' : '수학'; }
+  function subjectLabel(p) { return SUBJECT_LABEL[subjectOf(p)] || '수학'; }
 
   var state = {
     mode: 'idle',
@@ -189,8 +197,9 @@
   function unitLabel(id) {
     if (id === 'all') return '수학 전체 단원';
     if (id === 'social') return '사회 전체 단원';
+    if (id === 'korean') return '국어 전체 단원';
     var u = unitById(id);
-    return u ? ((u.subject === 'social' ? '사회 ' : '') + u.no + '. ' + u.name) : (id || '—');
+    return u ? (SUBJECT_LABEL[u.subject] + ' ' + u.no + '. ' + u.name) : (id || '—');
   }
 
   function unitOptionsFor(subject) {
@@ -384,7 +393,7 @@
       html += '<div class="live-card' + (playing ? '' : ' idle') + '">' +
         '<div class="lc-top"><b>' + esc(p.name || '이름 없음') + '</b>' +
         (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '') +
-        '<span class="chip subject ' + subjectOf(p) + '">' + (subjectOf(p) === 'social' ? '사회' : '수학') + '</span>' +
+        '<span class="chip subject ' + subjectOf(p) + '">' + subjectLabel(p) + '</span>' +
         '<span class="lc-dot"></span></div>' +
         '<div class="lc-mid">' + esc(p.unitName || unitLabel(p.unit)) +
         (p.className ? ' · ' + esc(p.className) : '') + '</div>' +
@@ -457,7 +466,7 @@
       }
     }
     var html = '';
-    var groups = [['math', '수학 · 6학년 2학기'], ['social', '사회 · 6학년 2학기']];
+    var groups = [['math', '수학 · 6학년 2학기'], ['social', '사회 · 6학년 2학기'], ['korean', '국어 · 6학년 2학기']];
     for (var g = 0; g < groups.length; g++) {
       var list = unitOptionsFor(groups[g][0]).map(function (u) {
         var a = agg[u.id];
@@ -502,7 +511,7 @@
     selC.value = state.fClass;
 
     var uOpts = '<option value="">전체 단원</option>';
-    var groups = [['math', '수학'], ['social', '사회']];
+    var groups = [['math', '수학'], ['social', '사회'], ['korean', '국어']];
     for (var g = 0; g < groups.length; g++) {
       uOpts += '<optgroup label="' + groups[g][1] + '">';
       var list = unitOptionsFor(groups[g][0]);
@@ -512,6 +521,7 @@
       }
       if (groups[g][0] === 'math' && units['all']) uOpts += '<option value="all">전체 단원 랜덤</option>';
       if (groups[g][0] === 'social' && units['social']) uOpts += '<option value="social">사회 전체 단원</option>';
+      if (groups[g][0] === 'korean' && units['korean']) uOpts += '<option value="korean">국어 전체 단원</option>';
       uOpts += '</optgroup>';
     }
     var selU = $('f-unit');
@@ -583,7 +593,7 @@
       body += '<tr' + (isOnline(p) ? ' class="online"' : '') + '>' +
         '<td class="t-name">' + esc(p.name || '이름 없음') + '</td>' +
         '<td>' + (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '<span class="chip muted">—</span>') + '</td>' +
-        '<td><span class="chip subject ' + subj + '">' + (subj === 'social' ? '사회' : '수학') + '</span></td>' +
+        '<td><span class="chip subject ' + subj + '">' + subjectLabel(p) + '</span></td>' +
         '<td class="t-dim">' + esc(p.unitName || unitLabel(p.unit)) + '</td>' +
         '<td class="t-num">' + (p.level || 1) + '</td>' +
         '<td class="t-num gold-value">' + Number(p.gold || 0).toLocaleString() + '</td>' +
@@ -748,9 +758,9 @@
     openModal(
       '<div class="modal-head"><h2>스탯 수정 · 올려주기</h2>' +
       '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') +
-      ' · ' + (subj === 'social' ? '사회' : '수학') + '</p></div>' +
-      fieldHtml('player-edit-level', (subj === 'social' ? '선장 레벨' : '레벨') + ' (1–999)', level, 1, 999, 1, [1, 5, 10]) +
-      fieldHtml('player-edit-gold', (subj === 'social' ? '금화' : '골드') + ' (0–2,147,483,647)', gold, 0, 2147483647, 1, [100, 500, 1000]) +
+      ' · ' + subjectLabel(player) + '</p></div>' +
+      fieldHtml('player-edit-level', (subj === 'social' ? '선장 레벨' : (subj === 'korean' ? '수호대 레벨' : '레벨')) + ' (1–999)', level, 1, 999, 1, [1, 5, 10]) +
+      fieldHtml('player-edit-gold', (subj === 'social' ? '금화' : (subj === 'korean' ? '별가루' : '골드')) + ' (0–2,147,483,647)', gold, 0, 2147483647, 1, [100, 500, 1000]) +
       fieldHtml('player-edit-score', '점수 (현재 판)', score, 0, 2147483647, 1, [1000, 5000]) +
       fieldHtml('player-edit-best', '최고 점수', bestScore, 0, 2147483647, 1, [1000, 5000]) +
       fieldHtml('player-edit-kills', '처치(격퇴) 수', kills, 0, 100000000, 1, [10, 50, 100]) +
