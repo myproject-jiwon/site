@@ -485,9 +485,9 @@
   /* ---------------------------------------------------------------- 월드 생성 */
   /* ---------------------------------------------------------------- 노이즈 */
   function ihash(x, z, s) {
-    var h = (x * 374761393 + z * 668265263 + s * 1442695041) | 0;
-    h = (h ^ (h >> 13)) * 1274126177;
-    h = h ^ (h >> 16);
+    var h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h = h ^ (h >>> 16);
     return (h >>> 0) / 4294967296;
   }
   function vnoise(x, z, s) {
@@ -515,18 +515,18 @@
     var cont = fbm(x * 0.0042, z * 0.0042, worldSeed + 11, 4);
     var hills = fbm(x * 0.021, z * 0.021, worldSeed + 23, 3);
     var mtn = fbm(x * 0.0075, z * 0.0075, worldSeed + 37, 3);
-    var h = 6 + cont * 26 + hills * 9;
-    if (mtn > 0.62) h += (mtn - 0.62) * 120;
+    var h = 4 + cont * 30 + hills * 9;
+    if (mtn > 0.63) h += (mtn - 0.63) * 110;
     return clamp(Math.floor(h), 2, WH - 10);
   }
   function biomeFor(x, z, h) {
     if (h <= SEA) return 'ocean';
-    var temp = fbm(x * 0.006, z * 0.006, worldSeed + 51, 3) - (h - SEA) * 0.012;
+    var temp = fbm(x * 0.006, z * 0.006, worldSeed + 51, 3) - (h - SEA) * 0.008;
     var moist = fbm(x * 0.0075, z * 0.0075, worldSeed + 67, 3);
-    if (h > SEA + 24) return 'stone';
-    if (temp < 0.37) return 'snow';
-    if (temp > 0.6 && moist < 0.46) return 'desert';
-    if (moist > 0.55) return 'forest';
+    if (h > SEA + 20) return 'stone';
+    if (temp < 0.32) return 'snow';
+    if (temp > 0.53 && moist < 0.55) return 'desert';
+    if (moist > 0.58) return 'forest';
     return 'grass';
   }
   function topBlockFor(bio) {
@@ -968,18 +968,22 @@
   }
 
   function findSpawnPoint() {
-    for (var r = 0; r < 48; r += 2) {
-      for (var a = 0; a < 12; a++) {
-        var ang = a / 12 * Math.PI * 2;
-        var x = Math.round(Math.cos(ang) * r), z = Math.round(Math.sin(ang) * r);
-        var h = terrainHeight(x, z);
-        var bio = biomeFor(x, z, h);
-        if (h > SEA + 1 && h < SEA + 14 && bio !== 'ocean' && bio !== 'stone') {
+    var pass, r, a, angle, x, z, h, bio;
+    for (pass = 0; pass < 2; pass++) {
+      for (r = 0; r < 140; r += 3) {
+        for (a = 0; a < 16; a++) {
+          angle = a / 16 * Math.PI * 2;
+          x = Math.round(Math.cos(angle) * r);
+          z = Math.round(Math.sin(angle) * r);
+          h = terrainHeight(x, z);
+          bio = biomeFor(x, z, h);
+          if (h <= SEA || bio === 'stone') continue;
+          if (pass === 0 && bio !== 'grass' && bio !== 'forest') continue;
           return { x: x + 0.5, z: z + 0.5, y: h + 1.2 };
         }
       }
     }
-    return { x: 0.5, z: 0.5, y: SEA + 4 };
+    return { x: 0.5, z: 0.5, y: SEA + 6 };
   }
 
   function newRun() {
