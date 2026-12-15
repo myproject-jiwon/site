@@ -11,7 +11,7 @@
   var HEARTBEAT_MS = 8000;
   var ADMIN_POLL_MS = 12000;
   var TOTAL_WAVES = 10;
-  var QUIZ_TIME = 30;
+  var QUIZ_TIME = 45;
 
   var PROFILE_KEY = 'voyage_profile_v1';
   var SAVE_KEY = 'voyage_save_v1';
@@ -560,6 +560,7 @@
     quizLeft = QUIZ_TIME;
     quizTimer = setInterval(function () {
       if (Q && Q.answered) { clearInterval(quizTimer); quizTimer = null; return; }
+      if (document.hidden) return; // 탭이 가려진 동안은 시간이 흐르지 않습니다.
       quizLeft -= 0.2;
       var pct = clamp(quizLeft / QUIZ_TIME, 0, 1);
       var bar = $('vq-timer-bar');
@@ -726,24 +727,24 @@
 
   function buildWave(n) {
     var q = [];
-    var count = 3 + n;
+    var count = 5 + Math.floor(n * 1.2);
     var boss = (n % 5 === 0);
     for (var i = 0; i < count; i++) {
       var r = Math.random();
       var type = 'pirate';
       if (n >= 2 && r < 0.2) type = 'storm';
       else if (n >= 1 && r < 0.45) type = 'raider';
-      q.push({ type: type, gap: Math.max(0.55, 1.05 - n * 0.045) });
+      q.push({ type: type, gap: Math.max(0.6, 1.15 - n * 0.045) });
     }
     if (boss) q.push({ type: 'boss', gap: 1.4 });
     return q;
   }
 
   var ETYPE = {
-    pirate: { r: 17, hp: 34, speed: 52, dmg: 8, body: '#d05a4a', sail: '#f4e7d6', name: '해적선' },
-    raider: { r: 13, hp: 22, speed: 90, dmg: 6, body: '#e8894a', sail: '#fff3d8', name: '분쟁선' },
-    storm: { r: 28, hp: 118, speed: 30, dmg: 13, body: '#5f7fb0', sail: '#cfe4ff', name: '태풍' },
-    boss: { r: 36, hp: 520, speed: 26, dmg: 17, body: '#8f3fb0', sail: '#f0d9ff', name: '해적 함대장' }
+    pirate: { r: 17, hp: 54, speed: 52, dmg: 8, body: '#d05a4a', sail: '#f4e7d6', name: '해적선' },
+    raider: { r: 13, hp: 34, speed: 90, dmg: 6, body: '#e8894a', sail: '#fff3d8', name: '분쟁선' },
+    storm: { r: 28, hp: 175, speed: 30, dmg: 13, body: '#5f7fb0', sail: '#cfe4ff', name: '태풍' },
+    boss: { r: 36, hp: 900, speed: 26, dmg: 17, body: '#8f3fb0', sail: '#f0d9ff', name: '해적 함대장' }
   };
 
   function spawnEnemy(type) {
