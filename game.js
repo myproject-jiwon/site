@@ -5439,7 +5439,7 @@
     $('lvl-text').textContent = 'Lv.' + G.level;
 
     var remain = Math.max(0, G.duration - G.t);
-    $('timer').textContent = G.t >= G.duration && G.boss ? 'BOSS' : fmtTime(remain);
+    $('timer').textContent = fmtTime(remain);
     $('timer').classList.toggle('danger', remain < 60 || !!G.boss);
     $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브';
 
@@ -5512,9 +5512,10 @@
     updateEffects(dt);
     updateCamera(dt);
 
-    /* 최종 보스 등장 후 타이머 정지 */
-    if (G.t >= G.duration && !G.finalSpawned && G.nextBossIdx >= G.bossPlan.length) {
-      G.finalSpawned = true;
+    if (G.t >= G.duration) {
+      G.t = G.duration;
+      endRun(G.victory);
+      return;
     }
 
     if (G.pendingLevel > 0 && G.state === 'play') {
