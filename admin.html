@@ -564,7 +564,7 @@
         '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta2) + '">' + ta2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-dim">' + (rows.length === 1 ? '한 명 기준' : '학생 평균') + '</td>' +
         '<td class="t-num">' + (best ? Number(best).toLocaleString() : '—') + '</td>' +
-        '<td class="t-dim">' + ago(latest) + '</td><td class="t-dim">—</td>' +
+        '<td class="t-dim" data-ago="' + (latest || 0) + '"></td><td class="t-dim">—</td>' +
         '</tr>';
     }
     for (var i = 0; i < rows.length; i++) {
@@ -594,7 +594,7 @@
         '<td class="t-num">' + (p.questionsSolved ? '<span class="acc ' + tone(a2) + '">' + a2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td><div class="t-units">' + (minis || '<span class="t-dim">—</span>') + '</div></td>' +
         '<td class="t-num">' + (p.bestScore ? Number(p.bestScore).toLocaleString() : '—') + '</td>' +
-        '<td class="t-dim">' + ago(p.lastHeartbeat) + '</td>' +
+        '<td class="t-dim" data-ago="' + (p.lastHeartbeat || 0) + '"></td>' +
         '<td><button class="adm-btn edit-player' + (state.auth ? ' primary' : '') + '" data-player-id="' + esc(p.id) + '"' +
         (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : (state.auth ? '' : ' title="관리자 잠금을 먼저 해제하세요"')) +
         '>' + (state.auth ? '수정' : '🔒 수정') + '</button></td>' +
@@ -606,6 +606,11 @@
     if (tableHtml !== state.tableHtml) {
       state.tableHtml = tableHtml;
       $('adm-table').innerHTML = tableHtml;
+    }
+    /* '3분 전' 같은 상대 시간만 매번 다시 씁니다 — 표 구조는 그대로 두어 포커스가 유지됩니다. */
+    var agoCells = $('adm-table').querySelectorAll('td[data-ago]');
+    for (var ai = 0; ai < agoCells.length; ai++) {
+      agoCells[ai].textContent = ago(Number(agoCells[ai].getAttribute('data-ago')));
     }
     $('adm-count').textContent = rows.length + '명 표시 · 전체 ' + state.players.length + '명 · ' +
       '갱신 ' + clock(state.updatedAt);
