@@ -2362,24 +2362,24 @@
     loadProfile();
     loadProgress();
 
+    setBadge(SYNC ? (SYNC.config().configured ? 'idle' : 'local') : 'local');
+
     loadTextures(function () {
       initThree();
       R = newRun();
       P = R.player;
+      bindStart();
+      bindInput();
+      updateMute();
       updateHud();
       renderHotbar();
       lastTime = performance.now();
       rafId = requestAnimationFrame(frame);
     });
 
-    bindStart();
-    bindInput();
-    updateMute();
-    setBadge(SYNC ? (SYNC.config().configured ? 'idle' : 'local') : 'local');
-
     if (SYNC) {
       if (profile.name) {
-        setTimeout(function () { pullAdmin(); publish(); }, 800);
+        setTimeout(function () { pullAdmin(); publish(); }, 1200);
       }
       hbTimer = setInterval(function () {
         pullAdmin();
