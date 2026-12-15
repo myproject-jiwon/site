@@ -2422,7 +2422,6 @@
     });
     function stopMine() { if (R) R.mining = false; mineBtn.classList.remove('on'); }
     mineBtn.addEventListener('pointerup', stopMine);
-    mineBtn.addEventListener('pointerleave', stopMine);
     mineBtn.addEventListener('pointercancel', stopMine);
 
     $('btn-place').addEventListener('pointerdown', function (ev) { ev.preventDefault(); placeBlock(); });
