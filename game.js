@@ -162,6 +162,7 @@
   var adminRevision = 0;
   var pendingAdminLevel = null;
   var adminPullBusy = false;
+  var exitSent = false;
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -391,6 +392,26 @@
     }, function () {
       if (syncBadge !== 'error') setBadge('error');
     });
+  }
+
+  /* 창/탭/폰이 닫힐 때 — 플레이 중이면 'ended'를 한 번만 keepalive로 올립니다.
+     pagehide와 beforeunload가 연달아 와도 exitSent 가드로 한 번만 보냅니다. */
+  function sendExitRecord() {
+    if (exitSent || !SYNC || !profile.name) return;
+    if (!G.player || !isLiveState(G.state)) return;
+    exitSent = true;
+    var rec = currentRecord();
+    rec.status = 'ended';
+    rec.lastHeartbeat = Date.now();
+    try { SYNC.localPut(rec); } catch (err) { }
+    if (!SYNC.config().configured) return;
+    try {
+      if (typeof SYNC.endPlayer === 'function') {
+        SYNC.endPlayer(rec).then(null, function () { });
+      } else if (typeof SYNC.upsertPlayer === 'function') {
+        SYNC.upsertPlayer(rec, { keepalive: true }).then(null, function () { });
+      }
+    } catch (err) { }
   }
 
   function applyRunLevel(level) {
@@ -4881,6 +4902,7 @@
     G.player.y = 0;
     G.state = 'play';
     Input.keys = {};
+    exitSent = false;
     closeModal();
     $('menu').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -4981,6 +5003,18 @@
       renderMenu();
     });
     Audio.levelup();
+  }
+
+  /* 10분(600초)이 지나면 play뿐 아니라 어느 live 상태에서든 결과 화면으로 넘깁니다.
+     지혜의 시험·카드 선택 창이 10분 경계에 걸려 있어도 런이 'playing'으로 남지 않습니다. */
+  function checkTimeUp() {
+    if (!G.player || G.over) return false;
+    if (!isLiveState(G.state)) return false;
+    if (!(G.t >= G.duration)) return false;
+    G.t = G.duration;
+    if (G.state === 'quiz') quizState = null;
+    endRun(G.victory);
+    return true;
   }
 
   function goMenu() {
@@ -5966,11 +6000,7 @@
     updateEffects(dt);
     updateCamera(dt);
 
-    if (G.t >= G.duration) {
-      G.t = G.duration;
-      endRun(G.victory);
-      return;
-    }
+    if (checkTimeUp()) return;
 
     if (G.pendingLevel > 0 && G.state === 'play') {
       openQuizForLevel();
@@ -5999,6 +6029,9 @@
     } else {
       acc = 0;
     }
+
+    /* 10분이 지나면 어느 live 상태에서든 결과 화면으로 넘깁니다. */
+    checkTimeUp();
 
     render(ts / 1000);
 
@@ -6068,6 +6101,15 @@
     }, HEARTBEAT_MS);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) publish();
+    });
+
+    /* 창/탭/폰이 닫힐 때 마지막 상태를 'ended'로 남깁니다. */
+    window.addEventListener('pagehide', sendExitRecord);
+    window.addEventListener('beforeunload', sendExitRecord);
+
+    /* 뒤로가기 캐시에서 되돌아온 경우는 다시 'playing'으로 되돌립니다. */
+    window.addEventListener('pageshow', function (e) {
+      if (e && e.persisted) { exitSent = false; publish(); }
     });
 
     requestAnimationFrame(loop);

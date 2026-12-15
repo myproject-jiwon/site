@@ -116,7 +116,7 @@
     return out;
   }
 
-  function exec(stmts) {
+  function exec(stmts, options) {
     var cfg = config();
     if (!cfg.configured) {
       return Promise.reject(new Error('서버가 설정되지 않았습니다'));
@@ -138,8 +138,13 @@
       body: JSON.stringify({ requests: requests })
     };
 
+    /* keepalive: 창/탭이 닫히는 중에도 요청이 살아남도록 합니다. */
+    if (options && options.keepalive) {
+      opts.keepalive = true;
+    }
+
     var timer = null;
-    if (typeof global.AbortController === 'function') {
+    if (!opts.keepalive && typeof global.AbortController === 'function') {
       var ac = new global.AbortController();
       opts.signal = ac.signal;
       timer = setTimeout(function () { try { ac.abort(); } catch (e) { } }, TIMEOUT_MS);
@@ -251,9 +256,9 @@
     'best_score=excluded.best_score, best_time=excluded.best_time, ' +
     'best_level=excluded.best_level, best_kills=excluded.best_kills, runs=excluded.runs';
 
-  function upsertPlayer(rec) {
+  function playerArgs(rec) {
     var now = Date.now();
-    var args = [
+    return [
       rec.id || pid(),
       rec.name || '',
       rec.classCode || '',
@@ -279,9 +284,30 @@
       Math.round(rec.runs || 0),
       rec.firstSeen || now
     ];
+  }
+
+  function upsertPlayer(rec, options) {
+    var args = playerArgs(rec);
+    if (options && options.keepalive) {
+      return exec([{ sql: UPSERT_SQL, args: args }], { keepalive: true });
+    }
     return ensureSchema().then(function () {
       return exec([{ sql: UPSERT_SQL, args: args }]);
     });
+  }
+
+  /* 페이지가 닫힐 때 마지막 상태(보통 'ended')를 한 번 올립니다.
+     스키마 확인 요청을 끼우지 않고 UPSERT 한 번만 keepalive로 보내,
+     페이지가 사라지는 중에도 요청이 취소되지 않게 합니다. */
+  function endPlayer(rec) {
+    var cfg = config();
+    if (!cfg.configured) return Promise.resolve(false);
+    try {
+      return exec([{ sql: UPSERT_SQL, args: playerArgs(rec) }], { keepalive: true })
+        .then(function () { return true; }, function () { return false; });
+    } catch (err) {
+      return Promise.resolve(false);
+    }
   }
 
   function getPlayerControl(id) {
@@ -478,6 +504,7 @@
     ready: ensureSchema,
     test: test,
     upsertPlayer: upsertPlayer,
+    endPlayer: endPlayer,
     getPlayerControl: getPlayerControl,
     updatePlayerStats: updatePlayerStats,
     logQuiz: logQuiz,
