@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
-<meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 수학·사회·국어 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=19" />
+<meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
+<link rel="stylesheet" href="styles.css?v=17" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 </head>
 <body class="admin">
@@ -16,11 +16,10 @@
     <a class="adm-mark" href="index.html" title="게임으로 돌아가기">✦</a>
     <div class="adm-title">
       <h1>아르카나 게이트 <span>· 선생님 관리실</span></h1>
-      <p id="adm-sub">학생들의 플레이 상황과 6학년 2학기 수학·사회·국어 단원별 정답률을 실시간으로 확인합니다.</p>
+      <p id="adm-sub">학생들의 플레이 상황과 6학년 2학기 단원별 정답률을 실시간으로 확인합니다.</p>
     </div>
     <div class="adm-tools">
       <span class="adm-badge" id="adm-mode">연결 확인 중</span>
-      <button class="adm-btn" id="btn-auth">🔒 관리자 잠금</button>
       <button class="adm-btn" id="btn-refresh">새로고침</button>
       <button class="adm-btn" id="btn-csv">CSV 저장</button>
       <button class="adm-btn" id="btn-settings">서버 설정</button>
@@ -51,7 +50,7 @@
   <section class="adm-panel">
     <div class="adm-head">
       <h2>단원별 취약점</h2>
-      <span class="adm-note">수학 6 · 사회 3 · 국어 3 단원 · 평균 첫 시도 정답률</span>
+      <span class="adm-note">6개 단원 · 평균 첫 시도 정답률</span>
     </div>
     <div class="adm-units" id="adm-units"></div>
   </section>
@@ -60,12 +59,6 @@
     <div class="adm-head">
       <h2>학생별 정답률</h2>
       <div class="adm-filters">
-        <select class="adm-select" id="f-subject" aria-label="과목 필터">
-          <option value="">수학 + 사회 + 국어</option>
-          <option value="math">수학</option>
-          <option value="social">사회</option>
-          <option value="korean">국어</option>
-        </select>
         <select class="adm-select" id="f-class" aria-label="반 코드 필터"></select>
         <select class="adm-select" id="f-unit" aria-label="단원 필터"></select>
         <input class="adm-input" id="f-name" type="search" placeholder="이름 검색" aria-label="이름 검색" autocomplete="off" />
@@ -75,11 +68,10 @@
       <table class="adm-table" id="adm-table"></table>
     </div>
     <p class="adm-foot-note" id="adm-count"></p>
-    <p class="adm-foot-note adm-auth-note" id="adm-auth-note">🔒 스탯 수정은 <b>관리자 잠금 해제</b>(비밀번호) 후에 쓸 수 있습니다.</p>
   </section>
 
   <footer class="adm-footer">
-    과목 선택 화면(<a href="index.html">index.html</a>)의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="math.html">수학 · 아르카나 게이트</a> · <a href="social.html">사회 · 블록 월드</a> · <a href="korean.html">국어 · 문장 수호대</a><br />
+    게임 화면의 <b>🛡️ 선생님 관리</b> 링크로 언제든 돌아올 수 있습니다. · <a href="index.html">아르카나 게이트 플레이</a><br />
     문제 기록은 학생 기기별로 쌓입니다. 하트비트가 20초 넘게 끊기면 접속 목록에서 빠집니다.
   </footer>
 </div>
@@ -88,7 +80,7 @@
   <div class="modal adm-modal" id="adm-modal-body"></div>
 </div>
 
-<script src="sync.js?v=18"></script>
+<script src="sync.js?v=16"></script>
 <script>
 (function () {
   'use strict';
@@ -98,33 +90,15 @@
   var POLL_LOCAL = 1500;
   var ACTIVE_MS = 20000;
   var ADMIN_PASSWORD = '612600';
-  var AUTH_KEY = 'arcana_admin_auth_v1';
 
   var UNITS = [
-    { id: 'frac', no: 1, name: '분수의 나눗셈', short: '분수', subject: 'math' },
-    { id: 'dec', no: 2, name: '소수의 나눗셈', short: '소수', subject: 'math' },
-    { id: 'space', no: 3, name: '공간과 입체', short: '공간', subject: 'math' },
-    { id: 'ratio', no: 4, name: '비례식과 비례배분', short: '비례', subject: 'math' },
-    { id: 'circle', no: 5, name: '원의 넓이', short: '원', subject: 'math' },
-    { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', short: '입체', subject: 'math' },
-    { id: 'soc1', no: 1, name: '세계의 자연환경', short: '자연환경', subject: 'social' },
-    { id: 'soc2', no: 2, name: '시장경제와 국가 간 거래', short: '경제·무역', subject: 'social' },
-    { id: 'soc3', no: 3, name: '지구촌 사람들', short: '지구촌', subject: 'social' },
-    { id: 'kor1', no: 1, name: '매체 이용 습관을 돌아봐요', short: '매체 생활', subject: 'korean' },
-    { id: 'kor2', no: 2, name: '소중한 우리말', short: '우리말', subject: 'korean' },
-    { id: 'kor3', no: 3, name: '매체 언어와 기사문', short: '기사문', subject: 'korean' }
+    { id: 'frac', no: 1, name: '분수의 나눗셈', short: '분수' },
+    { id: 'dec', no: 2, name: '소수의 나눗셈', short: '소수' },
+    { id: 'space', no: 3, name: '공간과 입체', short: '공간' },
+    { id: 'ratio', no: 4, name: '비례식과 비례배분', short: '비례' },
+    { id: 'circle', no: 5, name: '원의 넓이', short: '원' },
+    { id: 'solid', no: 6, name: '원기둥, 원뿔, 구', short: '입체' }
   ];
-
-  var SUBJECT_LABEL = { math: '수학', social: '사회', korean: '국어' };
-
-  function subjectOf(p) {
-    if (p && p.subject === 'social') return 'social';
-    if (p && p.subject === 'korean') return 'korean';
-    if (p && String(p.unit || '').indexOf('soc') === 0) return 'social';
-    if (p && String(p.unit || '').indexOf('kor') === 0) return 'korean';
-    return 'math';
-  }
-  function subjectLabel(p) { return SUBJECT_LABEL[subjectOf(p)] || '수학'; }
 
   var state = {
     mode: 'idle',
@@ -134,8 +108,6 @@
     quizLogs: [],
     updatedAt: 0,
     busy: false,
-    auth: false,
-    fSubject: '',
     fClass: '',
     fUnit: '',
     fName: '',
@@ -195,17 +167,9 @@
   }
 
   function unitLabel(id) {
-    if (id === 'all') return '수학 전체 단원';
-    if (id === 'social') return '사회 전체 단원';
-    if (id === 'korean') return '국어 전체 단원';
+    if (id === 'all') return '전체 단원';
     var u = unitById(id);
-    return u ? (SUBJECT_LABEL[u.subject] + ' ' + u.no + '. ' + u.name) : (id || '—');
-  }
-
-  function unitOptionsFor(subject) {
-    var out = [];
-    for (var i = 0; i < UNITS.length; i++) if (UNITS[i].subject === subject) out.push(UNITS[i]);
-    return out;
+    return u ? (u.no + '. ' + u.name) : (id || '—');
   }
 
   function isOnline(p) { return p.lastHeartbeat && (Date.now() - p.lastHeartbeat) < ACTIVE_MS; }
@@ -393,7 +357,6 @@
       html += '<div class="live-card' + (playing ? '' : ' idle') + '">' +
         '<div class="lc-top"><b>' + esc(p.name || '이름 없음') + '</b>' +
         (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '') +
-        '<span class="chip subject ' + subjectOf(p) + '">' + subjectLabel(p) + '</span>' +
         '<span class="lc-dot"></span></div>' +
         '<div class="lc-mid">' + esc(p.unitName || unitLabel(p.unit)) +
         (p.className ? ' · ' + esc(p.className) : '') + '</div>' +
@@ -465,28 +428,24 @@
         agg[UNITS[j].id].students++;
       }
     }
+    var rows = UNITS.map(function (u) {
+      var a = agg[u.id];
+      return { u: u, a: a, v: pct(a.first, a.total) };
+    });
+    rows.sort(function (x, y) {
+      if (!x.a.total && !y.a.total) return x.u.no - y.u.no;
+      if (!x.a.total) return 1;
+      if (!y.a.total) return -1;
+      return x.v - y.v;
+    });
     var html = '';
-    var groups = [['math', '수학 · 6학년 2학기'], ['social', '사회 · 6학년 2학기'], ['korean', '국어 · 6학년 2학기']];
-    for (var g = 0; g < groups.length; g++) {
-      var list = unitOptionsFor(groups[g][0]).map(function (u) {
-        var a = agg[u.id];
-        return { u: u, a: a, v: pct(a.first, a.total) };
-      });
-      list.sort(function (x, y) {
-        if (!x.a.total && !y.a.total) return x.u.no - y.u.no;
-        if (!x.a.total) return 1;
-        if (!y.a.total) return -1;
-        return x.v - y.v;
-      });
-      html += '<div class="unit-group-label">' + esc(groups[g][1]) + '</div>';
-      for (i = 0; i < list.length; i++) {
-        var r = list[i];
-        html += '<div class="unit-row ' + (r.a.total ? tone(r.v) : '') + '">' +
-          '<span class="ur-name"><i>' + r.u.no + '</i>' + r.u.name + '</span>' +
-          '<span class="ur-bar"><i style="width:' + (r.a.total ? Math.max(2, r.v) : 0) + '%"></i></span>' +
-          '<span class="ur-val">' + (r.a.total ? r.v + '%' : '—') +
-          '<em>' + (r.a.total ? r.a.total + '문제' : '기록 없음') + '</em></span></div>';
-      }
+    for (i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      html += '<div class="unit-row ' + (r.a.total ? tone(r.v) : '') + '">' +
+        '<span class="ur-name"><i>' + r.u.no + '</i>' + r.u.name + '</span>' +
+        '<span class="ur-bar"><i style="width:' + (r.a.total ? Math.max(2, r.v) : 0) + '%"></i></span>' +
+        '<span class="ur-val">' + (r.a.total ? r.v + '%' : '—') +
+        '<em>' + (r.a.total ? r.a.total + '문제' : '기록 없음') + '</em></span></div>';
     }
     $('adm-units').innerHTML = html;
   }
@@ -511,19 +470,10 @@
     selC.value = state.fClass;
 
     var uOpts = '<option value="">전체 단원</option>';
-    var groups = [['math', '수학'], ['social', '사회'], ['korean', '국어']];
-    for (var g = 0; g < groups.length; g++) {
-      uOpts += '<optgroup label="' + groups[g][1] + '">';
-      var list = unitOptionsFor(groups[g][0]);
-      for (var i = 0; i < list.length; i++) {
-        uOpts += '<option value="' + list[i].id + '"' + (units[list[i].id] ? '' : '') + '>' +
-          list[i].no + '. ' + list[i].name + '</option>';
-      }
-      if (groups[g][0] === 'math' && units['all']) uOpts += '<option value="all">전체 단원 랜덤</option>';
-      if (groups[g][0] === 'social' && units['social']) uOpts += '<option value="social">사회 전체 단원</option>';
-      if (groups[g][0] === 'korean' && units['korean']) uOpts += '<option value="korean">국어 전체 단원</option>';
-      uOpts += '</optgroup>';
-    }
+    UNITS.forEach(function (u) {
+      if (units[u.id]) uOpts += '<option value="' + u.id + '">' + u.no + '. ' + u.name + '</option>';
+    });
+    if (units['all']) uOpts += '<option value="all">전체 단원 랜덤</option>';
     var selU = $('f-unit');
     selU.innerHTML = uOpts;
     selU.value = state.fUnit;
@@ -532,7 +482,6 @@
   function filtered() {
     var name = state.fName.trim().toLowerCase();
     return state.players.filter(function (p) {
-      if (state.fSubject && subjectOf(p) !== state.fSubject) return false;
       if (state.fClass && p.classCode !== state.fClass) return false;
       if (state.fUnit && p.unit !== state.fUnit) return false;
       if (name && String(p.name || '').toLowerCase().indexOf(name) < 0) return false;
@@ -543,12 +492,12 @@
   function renderTable() {
     var rows = filtered();
     var head = '<thead><tr>' +
-      '<th>이름</th><th>반</th><th>과목</th><th>선택 단원</th><th>레벨</th><th>골드</th><th>점수</th><th>처치</th>' +
-      '<th>푼 문제</th><th>첫 시도</th><th>전체</th><th>단원별 정답률</th><th>최고 점수</th><th>마지막 접속</th><th>관리</th>' +
+      '<th>이름</th><th>반</th><th>선택 단원</th><th>레벨</th><th>골드</th><th>푼 문제</th>' +
+      '<th>첫 시도</th><th>전체</th><th>단원별 정답률</th><th>최고 점수</th><th>마지막 접속</th><th>관리</th>' +
       '</tr></thead>';
     var body = '<tbody>';
     if (!rows.length) {
-      body += '<tr><td colspan="15"><div class="empty">조건에 맞는 학생 기록이 없습니다.<br />' +
+      body += '<tr><td colspan="12"><div class="empty">조건에 맞는 학생 기록이 없습니다.<br />' +
         '학생이 게임에서 이름을 입력하고 문제를 풀면 여기에 쌓입니다.</div></td></tr>';
     } else {
       var qs = 0, ft = 0, tc = 0, best = 0, latest = 0;
@@ -566,15 +515,12 @@
         '<td class="t-dim">—</td>' +
         '<td class="t-dim">—</td>' +
         '<td class="t-dim">—</td>' +
-        '<td class="t-dim">—</td>' +
-        '<td class="t-dim">—</td>' +
-        '<td class="t-dim">—</td>' +
         '<td class="t-num">' + qs + '</td>' +
         '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta1) + '">' + ta1 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta2) + '">' + ta2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-dim">' + (rows.length === 1 ? '한 명 기준' : '학생 평균') + '</td>' +
         '<td class="t-num">' + (best ? Number(best).toLocaleString() : '—') + '</td>' +
-        '<td class="t-dim" data-ago="' + (latest || 0) + '"></td><td class="t-dim">—</td>' +
+        '<td class="t-dim">' + ago(latest) + '</td><td class="t-dim">—</td>' +
         '</tr>';
     }
     for (var i = 0; i < rows.length; i++) {
@@ -589,39 +535,25 @@
         minis += '<span class="u-mini ' + tone(v) + '" title="' + UNITS[j].name + ' · ' + st.total + '문제">' +
           UNITS[j].short + ' ' + v + '%</span>';
       }
-      var subj = subjectOf(p);
       body += '<tr' + (isOnline(p) ? ' class="online"' : '') + '>' +
         '<td class="t-name">' + esc(p.name || '이름 없음') + '</td>' +
         '<td>' + (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '<span class="chip muted">—</span>') + '</td>' +
-        '<td><span class="chip subject ' + subj + '">' + subjectLabel(p) + '</span></td>' +
         '<td class="t-dim">' + esc(p.unitName || unitLabel(p.unit)) + '</td>' +
         '<td class="t-num">' + (p.level || 1) + '</td>' +
         '<td class="t-num gold-value">' + Number(p.gold || 0).toLocaleString() + '</td>' +
-        '<td class="t-num">' + Number(p.score || 0).toLocaleString() + '</td>' +
-        '<td class="t-num">' + Number(p.kills || 0).toLocaleString() + '</td>' +
         '<td class="t-num">' + (p.questionsSolved || 0) + '</td>' +
         '<td class="t-num">' + (p.questionsSolved ? '<span class="acc ' + tone(a1) + '">' + a1 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-num">' + (p.questionsSolved ? '<span class="acc ' + tone(a2) + '">' + a2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td><div class="t-units">' + (minis || '<span class="t-dim">—</span>') + '</div></td>' +
         '<td class="t-num">' + (p.bestScore ? Number(p.bestScore).toLocaleString() : '—') + '</td>' +
-        '<td class="t-dim" data-ago="' + (p.lastHeartbeat || 0) + '"></td>' +
-        '<td><button class="adm-btn edit-player' + (state.auth ? ' primary' : '') + '" data-player-id="' + esc(p.id) + '"' +
-        (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : (state.auth ? '' : ' title="관리자 잠금을 먼저 해제하세요"')) +
-        '>' + (state.auth ? '수정' : '🔒 수정') + '</button></td>' +
+        '<td class="t-dim">' + ago(p.lastHeartbeat) + '</td>' +
+        '<td><button class="adm-btn edit-player" data-player-id="' + esc(p.id) + '"' +
+        (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : '') +
+        '>수정</button></td>' +
         '</tr>';
     }
     body += '</tbody>';
-    /* 4초마다 다시 그리지만 내용이 같으면 DOM을 건드리지 않습니다(스크롤·포커스 유지). */
-    var tableHtml = head + body;
-    if (tableHtml !== state.tableHtml) {
-      state.tableHtml = tableHtml;
-      $('adm-table').innerHTML = tableHtml;
-    }
-    /* '3분 전' 같은 상대 시간만 매번 다시 씁니다 — 표 구조는 그대로 두어 포커스가 유지됩니다. */
-    var agoCells = $('adm-table').querySelectorAll('td[data-ago]');
-    for (var ai = 0; ai < agoCells.length; ai++) {
-      agoCells[ai].textContent = ago(Number(agoCells[ai].getAttribute('data-ago')));
-    }
+    $('adm-table').innerHTML = head + body;
     $('adm-count').textContent = rows.length + '명 표시 · 전체 ' + state.players.length + '명 · ' +
       '갱신 ' + clock(state.updatedAt);
   }
@@ -670,149 +602,65 @@
     $('adm-modal-body').innerHTML = '';
   }
 
-  /* ---------------------------------------------------------------- 잠금 인증 */
-  function setAuth(on) {
-    state.auth = !!on;
-    try {
-      if (on) sessionStorage.setItem(AUTH_KEY, '1'); else sessionStorage.removeItem(AUTH_KEY);
-    } catch (err) { }
-    var btn = $('btn-auth');
-    if (btn) {
-      btn.className = 'adm-btn' + (on ? ' primary' : '');
-      btn.textContent = on ? '🔓 관리자 인증됨 · 잠그기' : '🔒 관리자 잠금';
-    }
-    var note = $('adm-auth-note');
-    if (note) {
-      note.innerHTML = on
-        ? '🔓 관리자 인증됨 · 각 학생 행의 <b>수정</b>으로 레벨·골드·점수·처치를 바로 바꿀 수 있습니다.'
-        : '🔒 스탯 수정은 <b>관리자 잠금 해제</b>(비밀번호) 후에 쓸 수 있습니다.';
-    }
-    renderTable();
-  }
-
-  function flashNote(msg, bad) {
-    var note = $('adm-auth-note');
-    if (!note) return;
-    note.className = 'adm-foot-note adm-auth-note' + (bad ? ' bad' : ' ok');
-    note.innerHTML = msg;
-    setTimeout(function () {
-      note.className = 'adm-foot-note adm-auth-note';
-      setAuth(state.auth);
-    }, 3200);
-  }
-
-  function openAuth(after) {
+  function openPlayerEditPassword(player) {
     openModal(
-      '<div class="modal-head"><h2>관리자 잠금 해제</h2>' +
-      '<p>비밀번호를 넣으면 이 탭이 인증될 때까지 학생 스탯을 수정할 수 있습니다.</p></div>' +
-      '<div class="adm-field"><label for="admin-password">비밀번호</label>' +
-      '<input id="admin-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
-      '<div class="adm-test" id="admin-password-error"></div>' +
+      '<div class="modal-head"><h2>학생 정보 수정</h2>' +
+      '<p>' + esc(player.name || '이름 없음') + ' 학생의 레벨과 골드를 수정합니다.</p></div>' +
+      '<div class="adm-field"><label for="player-edit-password">비밀번호</label>' +
+      '<input id="player-edit-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="player-edit-password-error"></div>' +
       '<div class="modal-foot">' +
-      '<button class="adm-btn primary" id="admin-password-go">잠금 해제</button>' +
-      '<button class="adm-btn" id="admin-password-cancel">취소</button>' +
+      '<button class="adm-btn primary" id="player-edit-password-go">확인</button>' +
+      '<button class="adm-btn" id="player-edit-password-cancel">취소</button>' +
       '</div>'
     );
-    var input = $('admin-password');
-    var error = $('admin-password-error');
-    var go = function () {
+    var input = $('player-edit-password');
+    $('player-edit-password-go').addEventListener('click', function () {
       if (input.value !== ADMIN_PASSWORD) {
+        var error = $('player-edit-password-error');
         error.className = 'adm-test err';
         error.textContent = '비밀번호가 틀렸습니다.';
         input.select();
         return;
       }
-      closeModal();
-      setAuth(true);
-      if (typeof after === 'function') after();
-    };
-    $('admin-password-go').addEventListener('click', go);
-    $('admin-password-cancel').addEventListener('click', closeModal);
+      openPlayerEdit(player);
+    });
+    $('player-edit-password-cancel').addEventListener('click', closeModal);
     input.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') go();
+      if (ev.key === 'Enter') $('player-edit-password-go').click();
     });
     input.focus();
   }
 
-  function fieldHtml(id, label, value, min, max, step, quick) {
-    var html = '<div class="adm-field"><label for="' + id + '">' + label + '</label>' +
-      '<input id="' + id + '" type="number" min="' + min + '" max="' + max + '" step="' + step + '" value="' + value + '" />';
-    if (quick && quick.length) {
-      html += '<div class="adm-quick">';
-      for (var i = 0; i < quick.length; i++) {
-        html += '<button type="button" class="adm-btn quick" data-target="' + id + '" data-step="' + quick[i] + '">' +
-          (quick[i] > 0 ? '+' : '') + quick[i] + '</button>';
-      }
-      html += '</div>';
-    }
-    return html + '</div>';
-  }
-
   function openPlayerEdit(player) {
-    var subj = subjectOf(player);
-    var level = Math.min(999, Math.max(1, Number(player.level) || 1));
-    var gold = Math.min(2147483647, Math.max(0, Number(player.gold) || 0));
-    var kills = Math.min(100000000, Math.max(0, Number(player.kills) || 0));
-    var score = Math.min(2147483647, Math.max(0, Number(player.score) || 0));
-    var bestScore = Math.min(2147483647, Math.max(0, Number(player.bestScore) || 0));
     openModal(
-      '<div class="modal-head"><h2>스탯 수정 · 올려주기</h2>' +
-      '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') +
-      ' · ' + subjectLabel(player) + '</p></div>' +
-      fieldHtml('player-edit-level', (subj === 'social' ? '탐험가 레벨' : (subj === 'korean' ? '수호대 레벨' : '레벨')) + ' (1–999)', level, 1, 999, 1, [1, 5, 10]) +
-      fieldHtml('player-edit-gold', (subj === 'social' ? '에메랄드' : (subj === 'korean' ? '별가루' : '골드')) + ' (0–2,147,483,647)', gold, 0, 2147483647, 1, [100, 500, 1000]) +
-      fieldHtml('player-edit-score', '점수 (현재 판)', score, 0, 2147483647, 1, [1000, 5000]) +
-      fieldHtml('player-edit-best', '최고 점수', bestScore, 0, 2147483647, 1, [1000, 5000]) +
-      fieldHtml('player-edit-kills', '처치(격퇴) 수', kills, 0, 100000000, 1, [10, 50, 100]) +
-      '<p class="adm-hint">저장하면 서버에 바로 기록되고 <b>admin_revision</b>이 올라가, 게임이 다음 동기화에 이 값을 받아 갑니다. ' +
-      '레벨과 골드는 진행 중인 판에, 점수·처치는 최고 기록과 현재 판에 반영됩니다.</p>' +
-      '<div class="adm-test hidden" id="player-edit-error"></div>' +
+      '<div class="modal-head"><h2>레벨·골드 수정</h2>' +
+      '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') + '</p></div>' +
+      '<div class="adm-field"><label for="player-edit-level">레벨 (1–99)</label>' +
+      '<input id="player-edit-level" type="number" min="1" max="99" step="1" value="' + Math.min(99, Math.max(1, Number(player.level) || 1)) + '" /></div>' +
+      '<div class="adm-field"><label for="player-edit-gold">골드 (0–2,147,483,647)</label>' +
+      '<input id="player-edit-gold" type="number" min="0" max="2147483647" step="1" value="' + Math.min(2147483647, Math.max(0, Number(player.gold) || 0)) + '" /></div>' +
+      '<p class="adm-hint">온라인 학생은 다음 동기화 때 적용됩니다. 레벨은 현재 진행 중인 판에 반영되며, 골드는 영구 보유 골드입니다.</p>' +
+      '<div class="adm-test" id="player-edit-error"></div>' +
       '<div class="modal-foot">' +
       '<button class="adm-btn primary" id="player-edit-save">저장</button>' +
       '<button class="adm-btn" id="player-edit-cancel">취소</button>' +
       '</div>'
     );
-
-    var quickButtons = $('adm-modal-body').querySelectorAll('.adm-btn.quick');
-    for (var q = 0; q < quickButtons.length; q++) {
-      quickButtons[q].addEventListener('click', function () {
-        var input = $(this.getAttribute('data-target'));
-        if (!input) return;
-        var step = Number(this.getAttribute('data-step')) || 0;
-        var min = Number(input.getAttribute('min'));
-        var max = Number(input.getAttribute('max'));
-        var v = Math.floor(Number(input.value) || 0) + step;
-        input.value = Math.max(min, Math.min(max, v));
-      });
-    }
-
     var saveButton = $('player-edit-save');
     saveButton.addEventListener('click', function () {
-      var vals = {
-        level: Number($('player-edit-level').value),
-        gold: Number($('player-edit-gold').value),
-        score: Number($('player-edit-score').value),
-        bestScore: Number($('player-edit-best').value),
-        kills: Number($('player-edit-kills').value)
-      };
+      var level = Number($('player-edit-level').value);
+      var gold = Number($('player-edit-gold').value);
       var error = $('player-edit-error');
-      var ranges = { level: [1, 999], gold: [0, 2147483647], score: [0, 2147483647], bestScore: [0, 2147483647], kills: [0, 100000000] };
-      for (var k in ranges) {
-        if (!Object.prototype.hasOwnProperty.call(ranges, k)) continue;
-        if (!Number.isInteger(vals[k]) || vals[k] < ranges[k][0] || vals[k] > ranges[k][1]) {
-          error.className = 'adm-test err';
-          error.textContent = '모든 칸을 정해진 범위의 정수로 입력하세요.';
-          return;
-        }
+      if (!Number.isInteger(level) || level < 1 || level > 99 ||
+          !Number.isInteger(gold) || gold < 0 || gold > 2147483647) {
+        error.className = 'adm-test err';
+        error.textContent = '레벨과 골드를 정해진 범위의 정수로 입력하세요.';
+        return;
       }
       saveButton.disabled = true;
       saveButton.textContent = '저장 중…';
-      S.updatePlayerStats(player.id, {
-        level: vals.level, gold: vals.gold, kills: vals.kills, score: vals.score,
-        bestScore: vals.bestScore,
-        bestLevel: Math.max(vals.level, Number(player.bestLevel) || 0),
-        bestKills: Math.max(vals.kills, Number(player.bestKills) || 0)
-      }).then(function (updated) {
+      S.updatePlayerStats(player.id, level, gold).then(function (updated) {
         if (!updated) {
           saveButton.disabled = false;
           saveButton.textContent = '저장';
@@ -822,10 +670,7 @@
         }
         closeModal();
         S.logEvent('관리실', player.classCode || '', 'player_update',
-          (player.name || '이름 없음') + ' 스탯 올리기 · Lv.' + vals.level + ' · 골드 ' + vals.gold +
-          ' · 점수 ' + vals.score + ' · 최고 ' + vals.bestScore + ' · 처치 ' + vals.kills).then(null, function () { });
-        flashNote('✅ <b>' + esc(player.name || '이름 없음') + '</b> 스탯을 저장했습니다 · Lv.' + vals.level +
-          ' · 골드 ' + vals.gold.toLocaleString() + ' · 점수 ' + vals.score.toLocaleString() + ' · 처치 ' + vals.kills.toLocaleString());
+          (player.name || '이름 없음') + ' · Lv.' + level + ' · 골드 ' + gold).then(null, function () { });
         load();
       }, function (err) {
         saveButton.disabled = false;
@@ -995,29 +840,16 @@
     $('btn-csv').addEventListener('click', downloadCsv);
     $('btn-settings').addEventListener('click', openSettingsPassword);
     $('btn-reset').addEventListener('click', openReset);
-    $('btn-auth').addEventListener('click', function () {
-      if (state.auth) {
-        setAuth(false);
-        flashNote('🔒 관리자 잠금을 걸었습니다. 다시 수정하려면 비밀번호가 필요합니다.');
-        return;
-      }
-      openAuth();
-    });
-
     $('adm-table').addEventListener('click', function (ev) {
       var button = ev.target.closest('.edit-player');
       if (!button || state.mode !== 'remote') return;
       var playerId = button.getAttribute('data-player-id');
-      var target = null;
       for (var i = 0; i < state.players.length; i++) {
-        if (String(state.players[i].id) === playerId) { target = state.players[i]; break; }
+        if (String(state.players[i].id) === playerId) {
+          openPlayerEditPassword(state.players[i]);
+          return;
+        }
       }
-      if (!target) return;
-      if (!state.auth) {
-        openAuth(function () { openPlayerEdit(target); });
-        return;
-      }
-      openPlayerEdit(target);
     });
 
     $('adm-modal').addEventListener('click', function (ev) {
@@ -1027,7 +859,6 @@
       if (ev.key === 'Escape') closeModal();
     });
 
-    $('f-subject').addEventListener('change', function () { state.fSubject = this.value; renderTable(); });
     $('f-class').addEventListener('change', function () { state.fClass = this.value; renderTable(); });
     $('f-unit').addEventListener('change', function () { state.fUnit = this.value; renderTable(); });
     $('f-name').addEventListener('input', function () { state.fName = this.value; renderTable(); });
@@ -1044,8 +875,6 @@
   }
 
   bind();
-  try { state.auth = sessionStorage.getItem(AUTH_KEY) === '1'; } catch (err) { }
-  setAuth(state.auth);
   load();
 })();
 </script>

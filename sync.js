@@ -2,9 +2,8 @@
    아르카나 게이트 — 실시간 동기화 클라이언트
    Turso/libSQL HTTP pipeline API만 사용합니다. SDK도, 빌드도 없습니다.
 
-   - 수학 게임(math.html): 하트비트·문제 기록·런 결과를 players / quiz_logs / events에 기록
-   - 사회 게임(social.html): 같은 테이블에 subject='social'로 기록 (수학은 subject 빈 값)
-   - 관리실(admin.html): players / events를 읽어 대시보드 구성, 스탯 수정(admin_revision 증가)
+   - 게임(index.html): 하트비트·문제 기록·런 결과를 players / quiz_logs / events에 기록
+   - 관리실(admin.html): players / events를 읽어 대시보드 구성
    - 서버에 닿지 않으면 localStorage + BroadcastChannel로 자동 대체
    ========================================================================== */
 (function (global) {
@@ -181,7 +180,7 @@
   var PLAYERS_DDL =
     'CREATE TABLE IF NOT EXISTS players (' +
     'id TEXT PRIMARY KEY, name TEXT, class_code TEXT, class_name TEXT, ' +
-    'unit TEXT, unit_name TEXT, subject TEXT DEFAULT \'\', level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
+    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
     'kills INTEGER DEFAULT 0, score INTEGER DEFAULT 0, questions_solved INTEGER DEFAULT 0, ' +
     'first_try_correct INTEGER DEFAULT 0, total_correct INTEGER DEFAULT 0, unit_stats TEXT DEFAULT \'{}\', ' +
     'last_heartbeat INTEGER DEFAULT 0, status TEXT DEFAULT \'playing\', ' +
@@ -195,11 +194,8 @@
 
   var QUIZ_DDL =
     'CREATE TABLE IF NOT EXISTS quiz_logs (' +
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT, name TEXT, class_code TEXT, subject TEXT DEFAULT \'\', unit TEXT, ' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT, name TEXT, class_code TEXT, unit TEXT, ' +
     'question TEXT, chosen_answer TEXT, correct_answer TEXT, is_first_try INTEGER, created_at INTEGER)';
-
-  /* 문제 기록도 과목을 함께 남깁니다(수학·사회·국어). 없으면 열만 덧붙입니다. */
-  var QUIZ_ADD_COLUMNS = [['subject', 'TEXT DEFAULT \'\'']];
 
   /* 기존에 만들어진 players 테이블이 있으면 빠진 열만 덧붙입니다. */
   var ADD_COLUMNS = [
@@ -208,8 +204,7 @@
     ['best_score', 'INTEGER DEFAULT 0'], ['best_time', 'INTEGER DEFAULT 0'],
     ['best_level', 'INTEGER DEFAULT 0'], ['best_kills', 'INTEGER DEFAULT 0'],
     ['runs', 'INTEGER DEFAULT 0'], ['first_seen', 'INTEGER DEFAULT 0'],
-    ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0'],
-    ['subject', 'TEXT DEFAULT \'\'']
+    ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0']
   ];
 
   var schemaPromise = null;
@@ -220,8 +215,7 @@
       { sql: PLAYERS_DDL },
       { sql: EVENTS_DDL },
       { sql: QUIZ_DDL },
-      { sql: 'PRAGMA table_info(players)' },
-      { sql: 'PRAGMA table_info(quiz_logs)' }
+      { sql: 'PRAGMA table_info(players)' }
     ]).then(function (results) {
       var info = rowsOf(results[3]);
       var have = {};
@@ -230,14 +224,6 @@
       for (var j = 0; j < ADD_COLUMNS.length; j++) {
         if (!have[ADD_COLUMNS[j][0]]) {
           alters.push({ sql: 'ALTER TABLE players ADD COLUMN ' + ADD_COLUMNS[j][0] + ' ' + ADD_COLUMNS[j][1] });
-        }
-      }
-      var qInfo = rowsOf(results[4]);
-      var qHave = {};
-      for (var q = 0; q < qInfo.length; q++) qHave[qInfo[q].name] = true;
-      for (var k = 0; k < QUIZ_ADD_COLUMNS.length; k++) {
-        if (!qHave[QUIZ_ADD_COLUMNS[k][0]]) {
-          alters.push({ sql: 'ALTER TABLE quiz_logs ADD COLUMN ' + QUIZ_ADD_COLUMNS[k][0] + ' ' + QUIZ_ADD_COLUMNS[k][1] });
         }
       }
       if (!alters.length) return true;
@@ -254,13 +240,13 @@
 
   /* ---------------------------------------------------------------- 쓰기 */
   var UPSERT_SQL =
-    'INSERT INTO players (id, name, class_code, class_name, unit, unit_name, subject, level, gold, admin_revision, survival_time, ' +
+    'INSERT INTO players (id, name, class_code, class_name, unit, unit_name, level, gold, admin_revision, survival_time, ' +
     'kills, score, questions_solved, first_try_correct, total_correct, unit_stats, last_heartbeat, status, ' +
     'best_score, best_time, best_level, best_kills, runs, first_seen) ' +
-    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
     'ON CONFLICT(id) DO UPDATE SET ' +
     'name=excluded.name, class_code=excluded.class_code, class_name=excluded.class_name, ' +
-    'unit=excluded.unit, unit_name=excluded.unit_name, subject=excluded.subject, ' +
+    'unit=excluded.unit, unit_name=excluded.unit_name, ' +
     'level=CASE WHEN excluded.admin_revision=players.admin_revision THEN excluded.level ELSE players.level END, ' +
     'gold=CASE WHEN excluded.admin_revision=players.admin_revision THEN excluded.gold ELSE players.gold END, ' +
     'survival_time=excluded.survival_time, kills=excluded.kills, score=excluded.score, ' +
@@ -279,7 +265,6 @@
       rec.className || '',
       rec.unit || 'all',
       rec.unitName || '',
-      rec.subject || '',
       Math.round(rec.level || 1),
       Math.max(0, Math.floor(Number(rec.gold) || 0)),
       Math.max(0, Math.floor(Number(rec.adminRevision) || 0)),
@@ -325,11 +310,10 @@
     }
   }
 
-  /* 관리실이 올려준 값을 게임이 읽어 갑니다. */
   function getPlayerControl(id) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'SELECT level, gold, kills, score, best_score, best_level, best_kills, admin_revision FROM players WHERE id=?',
+        sql: 'SELECT level, gold, admin_revision FROM players WHERE id=?',
         args: [id || pid()]
       }]);
     }).then(function (results) {
@@ -338,38 +322,17 @@
       return {
         level: Number(rows[0].level) || 1,
         gold: Math.max(0, Number(rows[0].gold) || 0),
-        kills: Math.max(0, Number(rows[0].kills) || 0),
-        score: Math.max(0, Number(rows[0].score) || 0),
-        bestScore: Math.max(0, Number(rows[0].best_score) || 0),
-        bestLevel: Math.max(0, Number(rows[0].best_level) || 0),
-        bestKills: Math.max(0, Number(rows[0].best_kills) || 0),
         adminRevision: Math.max(0, Number(rows[0].admin_revision) || 0)
       };
     });
   }
 
-  /* 관리실의 스탯 수정. 넘긴 값만 바꾸고 admin_revision 을 올려 게임이 다시 읽게 합니다.
-     stats: { level, gold, kills, score, bestScore, bestLevel, bestKills } */
-  function updatePlayerStats(id, stats) {
-    var s = stats || {};
-    var clampInt = function (v, lo, hi) {
-      var n = Math.floor(Number(v));
-      if (!isFinite(n)) return lo;
-      return Math.max(lo, Math.min(hi, n));
-    };
-    var level = clampInt(s.level, 1, 999);
-    var gold = clampInt(s.gold, 0, 2147483647);
-    var kills = clampInt(s.kills, 0, 100000000);
-    var score = clampInt(s.score, 0, 2147483647);
-    var bestScore = clampInt(s.bestScore, 0, 2147483647);
-    var bestLevel = clampInt(s.bestLevel, 0, 999);
-    var bestKills = clampInt(s.bestKills, 0, 100000000);
+  function updatePlayerStats(id, level, gold) {
     return ensureSchema().then(function () {
       return exec([
         {
-          sql: 'UPDATE players SET level=?, gold=?, kills=?, score=?, best_score=?, best_level=?, best_kills=?, ' +
-            'admin_revision=COALESCE(admin_revision,0)+1 WHERE id=?',
-          args: [level, gold, kills, score, bestScore, bestLevel, bestKills, id]
+          sql: 'UPDATE players SET level=?, gold=?, admin_revision=COALESCE(admin_revision,0)+1 WHERE id=?',
+          args: [level, gold, id]
         },
         { sql: 'SELECT changes() AS changed' }
       ]);
@@ -382,11 +345,10 @@
   function logQuiz(row) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'INSERT INTO quiz_logs (player_id, name, class_code, subject, unit, question, chosen_answer, ' +
-          'correct_answer, is_first_try, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        sql: 'INSERT INTO quiz_logs (player_id, name, class_code, unit, question, chosen_answer, ' +
+          'correct_answer, is_first_try, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
         args: [
-          row.playerId || pid(), row.name || '', row.classCode || '', row.subject || '',
-          row.unit || '',
+          row.playerId || pid(), row.name || '', row.classCode || '', row.unit || '',
           String(row.question || '').slice(0, 240),
           String(row.chosen || '').slice(0, 80),
           String(row.correct || '').slice(0, 80),
@@ -433,7 +395,6 @@
       className: row.class_name || '',
       unit: row.unit || '',
       unitName: row.unit_name || '',
-      subject: row.subject || (String(row.unit || '').indexOf('soc') === 0 ? 'social' : 'math'),
       level: Number(row.level) || 1,
       gold: Math.max(0, Number(row.gold) || 0),
       adminRevision: Math.max(0, Number(row.admin_revision) || 0),
@@ -498,7 +459,6 @@
     var row = {
       id: rec.id || pid(), name: rec.name || '', class_code: rec.classCode || '',
       class_name: rec.className || '', unit: rec.unit || 'all', unit_name: rec.unitName || '',
-      subject: rec.subject || '',
       level: rec.level || 1, survival_time: rec.survivalTime || 0, kills: rec.kills || 0,
       gold: Math.max(0, Math.floor(Number(rec.gold) || 0)),
       admin_revision: Math.max(0, Math.floor(Number(rec.adminRevision) || 0)),

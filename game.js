@@ -439,22 +439,6 @@
       } else if (G.state === 'menu') {
         renderMenu();
       }
-      /* 관리실이 올린 처치·점수 — 진행 중인 판과 최고 기록에 반영합니다. */
-      if (isFinite(control.kills) && control.kills > 0 && G.player && isLiveState(G.state)) {
-        G.kills = Math.max(G.kills, Math.floor(control.kills));
-        if (G.kills > save.best.kills) { save.best.kills = G.kills; persist(); }
-        syncHUD(0);
-      }
-      var bonusScore = Math.max(Number(control.score) || 0, Number(control.bestScore) || 0);
-      if (bonusScore > 0) {
-        if (bonusScore > progress.lastScore) progress.lastScore = bonusScore;
-        if (bonusScore > progress.bestScore) progress.bestScore = bonusScore;
-        if ((Number(control.bestLevel) || 0) > progress.bestLevel) progress.bestLevel = Number(control.bestLevel) || 0;
-        if ((Number(control.bestKills) || 0) > progress.bestKills) progress.bestKills = Number(control.bestKills) || 0;
-        saveProgress();
-        schedulePublish(400);
-        if (G.state === 'menu') renderMenu();
-      }
     }, function () {
       if (syncBadge !== 'error') setBadge('error');
     }).then(function () {
