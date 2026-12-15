@@ -2257,13 +2257,16 @@
     return '<svg class="hp-heart" viewBox="0 0 7 7" shape-rendering="crispEdges">' + cells + '</svg>';
   }
 
+  var lastHeartKey = '';
   function renderHearts() {
     var box = $('vh-hearts');
     if (!box || !R) return;
+    var key = R.hp + '/' + R.maxHp;
+    if (key === lastHeartKey) return;
+    lastHeartKey = key;
     var html = '';
     for (var i = 0; i < R.maxHp; i++) {
-      if (i < R.hp) html += heartSvg('full');
-      else html += heartSvg('empty');
+      html += i < R.hp ? heartSvg('full') : heartSvg('empty');
     }
     box.innerHTML = html;
   }
@@ -2495,7 +2498,7 @@
       joyMove(ev);
     }
     function joyMove(ev) {
-      if (joyId === null || !joyCenter) return;
+      if (joyId === null || !joyCenter || !R) return;
       ev.preventDefault();
       var dx = ev.clientX - joyCenter.x, dy = ev.clientY - joyCenter.y;
       var d = Math.sqrt(dx * dx + dy * dy) || 1;
