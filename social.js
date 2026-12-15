@@ -432,18 +432,15 @@
       var order = shuffle([0, 1, 2]);
       q.clues = order.map(function (i) { return raw.c[i]; });
       q.display = shuffle(raw.a.map(function (text, i) { return { text: text, idx: i }; }));
-      q.answerIdx = raw.a[q.ans];
     } else if (raw.t === 'match') {
       q.left = raw.m.map(function (pair) { return pair[0]; });
       q.right = shuffle(raw.m.map(function (pair, i) { return { text: pair[1], idx: i }; }));
       q.correctMap = {};
       for (var i = 0; i < raw.m.length; i++) q.correctMap[i] = i;
     } else if (raw.t === 'ox') {
-      q.display = [{ text: 'O', idx: raw.ans ? 0 : 1 }, { text: 'X', idx: raw.ans ? 1 : 0 }];
-      q.answerIdx = raw.ans ? 'O' : 'X';
+      q.display = [{ text: 'O', idx: 0 }, { text: 'X', idx: 1 }];
     } else {
       q.display = shuffle(raw.a.map(function (text, i) { return { text: text, idx: i }; }));
-      q.answerIdx = raw.a[raw.ans];
     }
     return q;
   }
@@ -498,9 +495,16 @@
     };
   }
 
+  /* 보기 하나가 정답인지 — 글자가 아니라 원래 보기 번호(idx)로 판정합니다. */
+  function isRightItem(item) {
+    if (!item || !Q) return false;
+    if (Q.t === 'ox') return item.text === (Q.raw.ans ? 'O' : 'X');
+    return item.idx === Q.raw.ans;
+  }
+
   function pickChoice(i, btn) {
     var item = Q.display[i];
-    var correct = item.text === Q.answerIdx;
+    var correct = isRightItem(item);
     if (Q.t === 'blank') {
       var blank = $('vq-blank');
       if (blank) blank.textContent = item.text;
@@ -591,7 +595,7 @@
     var buttons = box ? box.querySelectorAll('.vq-choice') : [];
     for (var i = 0; i < buttons.length; i++) {
       var item = Q.display[i];
-      var isRight = item && item.text === Q.answerIdx;
+      var isRight = isRightItem(item);
       if (isRight) buttons[i].classList.add('correct');
       else if (btn === buttons[i]) buttons[i].classList.add('wrong');
       else buttons[i].classList.add('dim');
