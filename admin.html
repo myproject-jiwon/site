@@ -601,7 +601,12 @@
         '</tr>';
     }
     body += '</tbody>';
-    $('adm-table').innerHTML = head + body;
+    /* 4초마다 다시 그리지만 내용이 같으면 DOM을 건드리지 않습니다(스크롤·포커스 유지). */
+    var tableHtml = head + body;
+    if (tableHtml !== state.tableHtml) {
+      state.tableHtml = tableHtml;
+      $('adm-table').innerHTML = tableHtml;
+    }
     $('adm-count').textContent = rows.length + '명 표시 · 전체 ' + state.players.length + '명 · ' +
       '갱신 ' + clock(state.updatedAt);
   }
