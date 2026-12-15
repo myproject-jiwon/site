@@ -15,7 +15,7 @@
   var WORLD_W = COLS * TILE, WORLD_H = ROWS * TILE;
   var TOTAL_WAVES = 6;
   var QUIZ_TIME = 60;
-  var DAY_LEN = 150;                // 하루(낮+밤) 길이, 초
+  var DAY_LEN = 210;                // 하루(낮+밤) 길이, 초
   var HEART_MAX = 10;               // 픽셀 하트 10칸
   var REACH = TILE * 2.2;
 
@@ -333,6 +333,7 @@
     snow: { solid: false, hard: 0.26, drop: 'snow', to: 'dirt', name: '눈' },
     cave: { solid: false, hard: 0, drop: null, name: '동굴 바닥' },
     log: { solid: true, hard: 0.55, drop: 'log', to: 'grass', name: '원목' },
+    tree: { solid: true, hard: 0.6, drop: 'log', to: 'grass', name: '나무' },
     leaves: { solid: true, hard: 0.24, drop: 'leaves', to: 'cave', name: '나뭇잎' },
     stone: { solid: true, hard: 0.95, drop: 'cobble', to: 'cave', name: '돌' },
     cobble: { solid: true, hard: 0.75, drop: 'cobble', to: 'cave', name: '조약돌' },
@@ -452,19 +453,31 @@
     /* 나뭇잎 */
     TEX.leaves = texFrom(function (x, y) {
       var r = hash2(x, y, 31);
-      if (r < 0.12) return '#14380f';
-      if (r < 0.4) return '#2b6420';
-      if (r < 0.7) return '#3d862c';
-      if (r < 0.92) return '#51a03a';
-      return '#68b84c';
+      if (r < 0.1) return '#1f4a17';
+      if (r < 0.35) return '#2f6b24';
+      if (r < 0.65) return '#3f8b2e';
+      if (r < 0.9) return '#4fa03a';
+      return '#63b74a';
     });
     (function () {
       var g = TEX.leaves.getContext('2d');
-      var holes = [[3, 3], [10, 5], [6, 10], [12, 12], [1, 9]];
-      for (var i = 0; i < holes.length; i++) pix(g, holes[i][0], holes[i][1], 2, 2, '#12300e');
+      var holes = [[2, 3], [10, 4], [5, 10], [12, 12]];
+      for (var i = 0; i < holes.length; i++) pix(g, holes[i][0], holes[i][1], 2, 2, '#173a12');
       pix(g, 4, 1, 2, 1, '#7cc95a');
       pix(g, 9, 8, 2, 1, '#7cc95a');
       pix(g, 2, 13, 2, 1, '#7cc95a');
+    })();
+
+    /* 나무 — 잎사귀 우산 + 아래로 보이는 줄기 */
+    TEX.tree = makeCanvas(16, 16);
+    (function () {
+      var g = TEX.tree.getContext('2d');
+      g.drawImage(TEX.leaves, 0, 0);
+      pix(g, 7, 9, 3, 6, '#6d4726');
+      pix(g, 7, 9, 1, 6, '#8b5f38');
+      pix(g, 9, 9, 1, 6, '#4f351d');
+      pix(g, 6, 14, 5, 2, 'rgba(0,0,0,0.18)');
+      pix(g, 0, 0, 16, 1, 'rgba(0,0,0,0.10)');
     })();
 
     /* 동굴 바닥 */
@@ -836,19 +849,10 @@
           block = 'stone';
           if (n < 0.055) block = 'ore_emerald';
           else if (n < 0.075) block = 'ore_diamond';
-        } else if (biome === 'forest') block = n < 0.42 ? 'tree' : 'grass';
-        else block = n < 0.1 ? 'tree' : 'grass';
+        } else if (biome === 'forest') block = n < 0.34 ? 'tree' : 'grass';
+        else block = n < 0.07 ? 'tree' : 'grass';
 
-        grid[y][x] = block === 'tree' ? 'log' : block;
-      }
-    }
-
-    /* 나무: 아래 원목 + 위 나뭇잎 */
-    for (y = 1; y < ROWS - 1; y++) {
-      for (x = 1; x < COLS - 1; x++) {
-        if (grid[y][x] === 'log' && y > 1) {
-          grid[y - 1][x] = grid[y - 1][x] === 'log' ? 'leaves' : 'leaves';
-        }
+        grid[y][x] = block;
       }
     }
 
@@ -1454,9 +1458,9 @@
     } else {
       var key = b.drop;
       if (R.inv[key] === undefined) R.inv[key] = 0;
-      R.inv[key] += (id === 'log' ? 2 : 1);
+      R.inv[key] += (id === 'log' || id === 'tree' ? 2 : 1);
       R.hotDirty = true;
-      toast(BLOCK[id].name + ' 캐기 · ' + (id === 'log' ? '원목 2개' : b.drop === 'cobble' ? '조약돌 1개' : BLOCK[b.drop] ? BLOCK[b.drop].name : b.drop) + ' 획득');
+      toast(BLOCK[id].name + ' 캐기 · ' + (id === 'log' || id === 'tree' ? '원목 2개' : b.drop === 'cobble' ? '조약돌 1개' : BLOCK[b.drop] ? BLOCK[b.drop].name : b.drop) + ' 획득');
     }
     addXp(2);
     addFx(cx, cy, '#d8c8a8', 12);
