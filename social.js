@@ -2359,20 +2359,27 @@
       if (k === ' ') keys.jump = false;
     });
 
+    var dragLook = false;
     document.addEventListener('mousemove', function (ev) {
-      if (document.pointerLockElement !== canvas || !R || R.state !== 'play') return;
-      P.yaw -= ev.movementX * 0.0024;
-      P.pitch = clamp(P.pitch - ev.movementY * 0.0024, -1.55, 1.55);
+      if (!R || R.state !== 'play') return;
+      if (document.pointerLockElement === canvas) {
+        P.yaw -= ev.movementX * 0.0024;
+        P.pitch = clamp(P.pitch - ev.movementY * 0.0024, -1.55, 1.55);
+      } else if (dragLook && ev.buttons) {
+        /* 포인터 고정이 안 되는 환경에서는 드래그로 시점 회전 */
+        P.yaw -= ev.movementX * 0.0032;
+        P.pitch = clamp(P.pitch - ev.movementY * 0.0032, -1.55, 1.55);
+      }
     });
 
     canvas.addEventListener('mousedown', function (ev) {
-      if (!R) return;
-      if (R.state !== 'play') return;
-      if (!isTouch && !document.pointerLockElement) { requestPointer(); return; }
+      if (!R || R.state !== 'play') return;
+      if (!isTouch && !document.pointerLockElement) { requestPointer(); dragLook = true; }
       if (ev.button === 0) { R.mining = true; R.swing = 1; }
       else if (ev.button === 2) { ev.preventDefault(); placeBlock(); }
     });
     window.addEventListener('mouseup', function (ev) {
+      dragLook = false;
       if (R && ev.button === 0) R.mining = false;
     });
     canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
