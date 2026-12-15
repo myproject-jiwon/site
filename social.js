@@ -325,7 +325,7 @@
     return {
       state: 'menu', t: 0, wave: 0, score: 0, kills: 0, correct: 0, wrong: 0,
       ports: PORTS.map(function (p) {
-        return { name: p.name, x: p.x, y: p.y, r: p.r, hp: 140, max: 140, alive: true, hitT: 0 };
+        return { name: p.name, x: p.x, y: p.y, r: p.r, hp: 160, max: 160, alive: true, hitT: 0 };
       }),
       ship: { x: W / 2, y: H / 2 - 40, vx: 0, vy: 0, r: 18, angle: -Math.PI / 2, fireCd: 0, heavyCd: 0 },
       enemies: [], bullets: [], goods: [], fx: [], queue: [], spawnT: 0,
@@ -765,11 +765,22 @@
     });
   }
 
+  /* 살아 있는 거점 중 '지금 노리는 적이 가장 적은' 곳으로 보냅니다.
+     한 거점에 적이 몰려 순식간에 함락되는 일을 막습니다. */
   function pickPort() {
-    var alive = [];
-    for (var i = 0; i < R.ports.length; i++) if (R.ports[i].alive) alive.push(i);
+    var alive = [], counts = {}, i;
+    for (i = 0; i < R.ports.length; i++) {
+      if (R.ports[i].alive) { alive.push(i); counts[i] = 0; }
+    }
     if (!alive.length) return 0;
-    return alive[Math.floor(Math.random() * alive.length)];
+    for (i = 0; i < R.enemies.length; i++) {
+      var t = R.enemies[i].target;
+      if (counts[t] !== undefined) counts[t]++;
+    }
+    var min = Infinity;
+    for (i = 0; i < alive.length; i++) if (counts[alive[i]] < min) min = counts[alive[i]];
+    var best = alive.filter(function (idx) { return counts[idx] === min; });
+    return best[Math.floor(Math.random() * best.length)];
   }
 
   function waveClear() {
@@ -823,7 +834,7 @@
     // 자동 포격
     s.fireCd -= dt;
     s.heavyCd -= dt;
-    var near = nearestEnemy(420);
+    var near = nearestEnemy(470);
     if (near && s.fireCd <= 0) {
       s.fireCd = 0.44 / R.fireRate;
       fireBullet(s.x, s.y, near.x, near.y, (11 + save.level * 1.3) * R.cannon, 6, 640);
@@ -1412,7 +1423,7 @@
     if (!el) return;
     el.innerHTML =
       '<span>최고 점수 <b>' + fmt(progress.bestScore) + '</b></span>' +
-      '<span>최고 웨이브 <b>' + progress.bestLevel + '</b></span>' +
+      '<span>최고 웨이브 <b>' + Math.min(TOTAL_WAVES, progress.bestLevel) + '</b></span>' +
       '<span>누적 정답 <b>' + fmt(progress.total ? Math.round(progress.correct / progress.total * 100) : 0) + '%</b></span>' +
       '<span>선장 Lv.<b>' + save.level + '</b></span>' +
       '<span>금화 <b>' + fmt(save.gold) + '</b></span>';
