@@ -11,7 +11,7 @@
   var HEARTBEAT_MS = 8000;
   var ADMIN_POLL_MS = 12000;
   var TOTAL_WAVES = 10;
-  var QUIZ_TIME = 45;
+  var QUIZ_TIME = 60;
 
   var PROFILE_KEY = 'voyage_profile_v1';
   var SAVE_KEY = 'voyage_save_v1';
@@ -624,7 +624,7 @@
       persist();
       Sound.ok();
       applyBoon();
-    } else {
+    } else if (!timeout) {
       R.wrong++;
       Sound.no();
     }
@@ -637,7 +637,8 @@
     ex.className = 'vq-explain ' + (correct ? 'ok' : 'no');
     ex.innerHTML = '<span class="ex-title">' + (correct ? '⛵ 정답! +' + gained + '점' : (timeout ? '⏰ 시간 초과' : '✕ 아쉬워요')) + '</span>' +
       escapeHtml(hintText(raw)) +
-      (correct ? '' : '<br /><br /><b>정답 · ' + escapeHtml(probCorrectText(raw)) + '</b>');
+      (correct ? '' : '<br /><br /><b>정답 · ' + escapeHtml(probCorrectText(raw)) + '</b>' +
+        (timeout ? '<br /><span style="font-size:11px;opacity:.75">시간이 다 되었지만 점수만 못 받았어요. 이제 알았으니 다음엔 맞힐 수 있어요!</span>' : ''));
     $('vq-next').classList.remove('hidden');
     $('vq-next').textContent = '계속 항해 →';
     $('vq-timer').classList.add('hidden');
