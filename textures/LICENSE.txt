@@ -16,8 +16,14 @@
 - ore_diamond.png      ← stone_generic_ore_crystalline.png
 
 CC0 원본을 색만 바꾼 파생 파일
-- sand.png       ← sand_ugly.png (밝게 보정)
-- water.png      ← ice_glacier.png (푸르게 물들여 반투명)
+- sand.png        ← sand_ugly.png (밝게 보정)
+- water.png       ← ice_glacier.png (푸르게 물들여 반투명)
 - ore_emerald.png ← stone_generic_ore_nuggets.png (주황 알갱이를 초록으로)
+- coal_ore.png    ← stone_generic_ore_nuggets.png (알갱이를 검게)
+- birch_log_side.png / birch_log_top.png / birch_leaves.png
+                  ← oak_log_side / oak_log_top / oak_leaves (자작나무 느낌으로 밝게)
 
-파생 파일도 같은 CC0 조건을 따릅니다.
+직접 그린 파일
+- cactus_side.png (16×16, 코드로 그림)
+
+파생 파일과 직접 그린 파일도 같은 CC0 조건을 따릅니다.

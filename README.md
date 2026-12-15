@@ -3,7 +3,7 @@
 두 과목을 한 사이트에서 고르는 학습 게임입니다. HTML5 Canvas + 바닐라 JavaScript, 빌드도 외부 라이브러리도 없습니다.
 
 - **수학 · 아르카나 게이트** — 어둠이 삼킨 성문에서 10분을 버티는 탑다운 생존 액션 RPG (`math.html`)
-- **사회 · 블록 월드** — 마인크래프트풍 2D 블록 월드를 탐험·채굴하고, 몬스터 조우마다 사회 문제를 푸는 탐험 게임 (`social.html`)
+- **사회 · 블록 월드 3D** — Three.js 복셀 월드(무한 청크)를 1인칭으로 탐험·채굴하고, 몬스터 조우마다 사회 문제를 푸는 탐험 게임 (`social.html`)
 
 **과목 선택:** https://myproject-jiwon.github.io/site/
 **수학 게임:** https://myproject-jiwon.github.io/site/math.html
@@ -149,9 +149,10 @@ hub.css               과목 선택 화면 + 게임 상단 과목 이동 줄
 math.html             수학 게임 화면 (아르카나 게이트)
 styles.css            다크 판타지 UI (수학 게임 + 관리실)
 game.js               수학 게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성 · 동기화)
-social.html           사회 게임 화면 (블록 월드)
-social.css            마인크래프트풍 돌 베벨 UI (하트 · 경험치바 · 핫바)
-social.js             사회 게임 엔진 (블록 월드 · 채굴/설치 · 몬스터 조우 퀴즈 · 동기화)
+social.html           사회 게임 화면 (블록 월드 3D, Three.js CDN)
+social.css            마인크래프트풍 돌 베벨 UI (하트 · 경험치바 · 핫바 · 크로스헤어)
+social.js             사회 게임 엔진 (무한 청크 복셀 월드 · 레이캐스트 채굴/설치 · 몬스터 조우 퀴즈 · 동기화)
+textures/             16×16 블록 텍스처(CC0) + LICENSE.txt
 social-questions.js   6학년 2학기 사회 문제 은행 81문항 (5가지 유형)
 admin.html            선생님 관리실 (실시간 접속 · 정답률 · 스탯 수정 · CSV · 초기화)
 sync.js               Turso HTTP 동기화 클라이언트 (두 게임·관리실 공용)
