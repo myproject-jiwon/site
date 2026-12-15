@@ -1,10 +1,20 @@
-# 아르카나 게이트 (ARCANA GATE)
+# 6학년 2학기 학습 게임 (수학 · 사회)
 
-어둠이 삼킨 성문 앞, 단 하나의 무기를 각성시켜 **10분**을 버티는 탑다운 생존 액션 RPG.
-HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 빌드 과정도, 외부 라이브러리도 없습니다.
+두 과목을 한 사이트에서 고르는 학습 게임입니다. HTML5 Canvas + 바닐라 JavaScript, 빌드도 외부 라이브러리도 없습니다.
 
-**플레이:** https://myproject-jiwon.github.io/site/
+- **수학 · 아르카나 게이트** — 어둠이 삼킨 성문에서 10분을 버티는 탑다운 생존 액션 RPG (`math.html`)
+- **사회 · 항로 수호대** — 대항해 시대의 무역 거점을 지키는 거점 디펜스 (`social.html`)
+
+**과목 선택:** https://myproject-jiwon.github.io/site/
+**수학 게임:** https://myproject-jiwon.github.io/site/math.html
+**사회 게임:** https://myproject-jiwon.github.io/site/social.html
 **선생님 관리실:** https://myproject-jiwon.github.io/site/admin.html
+
+## 과목 선택 화면
+
+`index.html`은 두 과목 카드를 보여 주는 안내 화면입니다. 카드를 누르면 각 게임으로 들어가고,
+게임 화면의 **← 과목 선택**으로 돌아옵니다. 두 게임 모두 이름과 반 코드(6-1~6-6)를 입력하고 시작하며,
+기록은 같은 Turso DB에 `subject` 값으로 구분해 쌓입니다(수학 `math`, 사회 `social`).
 
 ---
 
@@ -18,7 +28,15 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 
 ## 선생님 관리실 (admin.html)
 
-**서버 설정**과 **데이터 초기화**는 관리 비밀번호 `612600`으로 보호됩니다. 비밀번호는 이 소스 코드에 평문으로 저장됩니다.
+**관리자 잠금**(비밀번호 `612600`)을 풀어야 학생 스탯을 수정할 수 있습니다. 서버 설정·데이터 초기화도 같은 비밀번호를 씁니다.
+잠금은 탭을 닫으면 풀리고, 헤더의 **🔓 관리자 인증됨 · 잠그기**로 바로 다시 잠글 수 있습니다. 비밀번호는 이 소스 코드에 평문으로 저장됩니다.
+
+표의 **수정**을 누르면 그 학생의 **레벨 · 골드 · 점수 · 최고 점수 · 처치**를 직접 올리거나 바꿀 수 있습니다.
+칸마다 `+1 / +5 / +100` 같은 빠른 올리기 단추가 있고, 저장하면 Turso `players`에 바로 기록되며
+`admin_revision`이 1 올라가 게임이 다음 동기화에 그 값을 받아 갑니다(진행 중인 판의 레벨·골드·처치·점수에 반영).
+
+과목 필터(수학+사회 / 수학 / 사회)와 과목 칩으로 두 과목 기록을 함께 보거나 나눠 볼 수 있고,
+단원별 취약점은 수학 6개 단원과 사회 3개 단원을 나눠 보여 줍니다.
 
 | 영역 | 보이는 것 |
 | --- | --- |
@@ -26,7 +44,7 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 | 실시간 접속 | 게임을 열어 둔 학생 카드 (이름, 반, 단원, 레벨, 생존 시간, 마지막 하트비트) |
 | 최근 활동 | 런 시작·종료와 오답 기록 |
 | 단원별 취약점 | 6개 단원 평균 첫 시도 정답률 막대 (낮은 단원부터) |
-| 학생별 정답률 | 이름 · 반 · 단원 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 |
+| 학생별 정답률 | 이름 · 반 · 과목 · 단원 · 레벨 · 골드 · 점수 · 처치 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 · 수정 |
 
 반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
 
@@ -42,7 +60,7 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 ### 테이블
 
 ```sql
-players   id, name, class_code, class_name, unit, unit_name, level, survival_time,
+players   id, name, class_code, class_name, unit, unit_name, subject, level, survival_time,
           kills, score, questions_solved, first_try_correct, total_correct,
           unit_stats(JSON), last_heartbeat, status, best_score, best_time,
           best_level, best_kills, runs, first_seen
@@ -126,12 +144,18 @@ events    name, class_code, event_type(run_start|run_end|reset), details, create
 ## 파일
 
 ```
-index.html   화면 구조 (이름·반 코드 · 클래스 · 던전 선택 · HUD · 모달)
-admin.html   선생님 관리실 (실시간 접속 · 정답률 · CSV · 초기화)
-styles.css   다크 판타지 UI 스타일 (게임 + 관리실)
-game.js      게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성 · 동기화)
-sync.js      Turso HTTP 동기화 클라이언트 (게임·관리실 공용)
-.nojekyll    GitHub Pages에서 Jekyll 처리 생략
+index.html            과목 선택 화면 (수학 / 사회 두 카드)
+hub.css               과목 선택 화면 + 게임 상단 과목 이동 줄
+math.html             수학 게임 화면 (아르카나 게이트)
+styles.css            다크 판타지 UI (수학 게임 + 관리실)
+game.js               수학 게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성 · 동기화)
+social.html           사회 게임 화면 (항로 수호대)
+social.css            밝은 대항해 UI
+social.js             사회 게임 엔진 (거점 디펜스 · 퀴즈 UI · 동기화)
+social-questions.js   6학년 2학기 사회 문제 은행 81문항 (5가지 유형)
+admin.html            선생님 관리실 (실시간 접속 · 정답률 · 스탯 수정 · CSV · 초기화)
+sync.js               Turso HTTP 동기화 클라이언트 (두 게임·관리실 공용)
+.nojekyll             GitHub Pages에서 Jekyll 처리 생략
 ```
 
 ## 실행

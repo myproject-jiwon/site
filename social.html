@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#1e93bd" />
+<title>항로 수호대 — 6학년 2학기 사회 · 대항해 거점 디펜스</title>
+<meta name="description" content="대항해 시대의 바다에서 무역 거점을 지키는 사회 학습 게임. 세계의 자연과 문화, 경제 교류와 세계화, 통일과 지구촌 평화 문제를 풀며 항로를 지킵니다." />
+<link rel="stylesheet" href="social.css?v=1" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231e93bd'/><path d='M32 10 L44 40 H20 Z' fill='%23fffdf6'/><rect x='18' y='44' width='28' height='6' rx='3' fill='%23ff7a59'/></svg>" />
+</head>
+<body class="voyage">
+<a class="v-hub-link" href="index.html">← 과목 선택</a>
+<div id="soc">
+  <div id="stage">
+    <canvas id="sea" aria-label="항로 수호대 게임 화면"></canvas>
+
+    <!-- ───────────────────────── HUD ───────────────────────── -->
+    <div id="vhud" class="hidden">
+      <div class="vh-top">
+        <div class="vh-left">
+          <div class="vh-name" id="vh-name"><b>선장</b></div>
+          <span class="vh-chip vh-lv" id="vh-lv">선장 Lv.1</span>
+          <span class="vh-chip">⭐ <b id="vh-score">0</b></span>
+          <span class="vh-chip gold">🪙 <b id="vh-gold">0</b></span>
+          <span class="vh-chip">⚔ <b id="vh-kills">0</b></span>
+        </div>
+        <div class="vh-mid">
+          <div class="vh-wave" id="vh-wave">웨이브 1 / 10</div>
+          <div class="vh-ports" id="vh-ports"></div>
+        </div>
+        <div class="vh-right">
+          <button class="v-icon" id="vh-mute" title="소리 (M)" aria-label="소리">🔊</button>
+          <button class="v-icon" id="vh-pause" title="일시정지 (ESC)" aria-label="일시정지">❚❚</button>
+        </div>
+      </div>
+      <div class="v-banner hidden" id="v-banner"></div>
+      <div class="v-toast hidden" id="v-toast"></div>
+      <div class="v-hint">드래그·WASD 로 항해 · 화면을 톡 누르면 대포 · ESC 일시정지</div>
+    </div>
+
+    <!-- ───────────────────────── 시작 화면 ───────────────────────── -->
+    <main id="vstart" class="v-screen">
+      <div class="v-panel">
+        <header class="v-head">
+          <p class="v-kicker">6학년 2학기 · 사회</p>
+          <h1 class="v-title">항로 <em>수호대</em></h1>
+          <p class="v-sub">
+            대항해 시대의 바다. 세 개의 무역 거점을 지키며 열 개의 항로를 통과하세요.
+            해적과 태풍을 막고, 대륙을 개척하려면 사회 문제를 풀어야 합니다.
+          </p>
+        </header>
+
+        <div class="v-form">
+          <div class="v-field">
+            <label for="v-name">선장 이름</label>
+            <input id="v-name" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="이름을 입력하세요" />
+          </div>
+          <div class="v-field">
+            <label for="v-group">반 코드 (필수)</label>
+            <select id="v-group">
+              <option value="6-1">6학년 1반</option>
+              <option value="6-2">6학년 2반</option>
+              <option value="6-3">6학년 3반</option>
+              <option value="6-4">6학년 4반</option>
+              <option value="6-5">6학년 5반</option>
+              <option value="6-6">6학년 6반</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="v-units">
+          <div class="v-units-label">항로 (문제 단원)</div>
+          <div class="v-chips">
+            <button class="v-chip" data-unit="social">전체 단원<small>골고루</small></button>
+            <button class="v-chip" data-unit="soc1">1단원<small>세계의 자연과 문화</small></button>
+            <button class="v-chip" data-unit="soc2">2단원<small>경제 교류와 세계화</small></button>
+            <button class="v-chip" data-unit="soc3">3단원<small>통일과 지구촌 평화</small></button>
+          </div>
+        </div>
+
+        <div class="v-start-row">
+          <button class="v-btn" id="v-btn-start">항해 시작</button>
+          <span class="v-live" id="v-live"><i></i>연결 확인 중</span>
+        </div>
+
+        <div class="v-record" id="v-start-record"></div>
+
+        <div class="v-how">
+          <div><b>1 · 지키기</b>해적선·분쟁선·태풍이 거점으로 몰려옵니다. 배로 막고 대포를 쏘세요.</div>
+          <div><b>2 · 풀기</b>웨이브마다 사회 문제가 나옵니다. 맞히면 거점이 수리되고 대포가 강해집니다.</div>
+          <div><b>3 · 개척하기</b>웨이브를 넘을수록 지도가 밝아지고 3·6·9웨이브 뒤에 보급을 고릅니다.</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ───────────────────────── 퀴즈 ───────────────────────── -->
+    <div id="vquiz" class="v-overlay hidden">
+      <div class="vq-card">
+        <div class="vq-head">
+          <span class="vq-tag" id="vq-unit">6학년 2학기 사회</span>
+          <span class="vq-type" id="vq-type">문제</span>
+        </div>
+        <p class="vq-q" id="vq-q"></p>
+        <div class="vq-clues" id="vq-clues"></div>
+        <div class="vq-choices" id="vq-choices"></div>
+        <div class="vq-match hidden" id="vq-match"></div>
+        <div class="vq-timer" id="vq-timer"><i id="vq-timer-bar"></i></div>
+        <div class="vq-explain hidden" id="vq-explain"></div>
+        <div class="vq-foot"><button class="v-btn hidden" id="vq-next">계속 항해 →</button></div>
+      </div>
+    </div>
+
+    <!-- ───────────────────────── 보급 선택 ───────────────────────── -->
+    <div id="vreward" class="v-overlay hidden">
+      <div class="vq-card">
+        <div class="vq-head"><span class="vq-tag">항로 개척</span><span class="vq-type">보급 선택</span></div>
+        <p class="vq-q">다음 항로를 위해 보급 하나를 고르세요.</p>
+        <div class="vr-cards" id="vr-cards"></div>
+      </div>
+    </div>
+
+    <!-- ───────────────────────── 결과 ───────────────────────── -->
+    <main id="vresult" class="v-screen hidden">
+      <div class="v-panel">
+        <header class="v-head">
+          <p class="v-kicker">항해 기록</p>
+          <h1 class="v-title" id="vr-title">대항해 완성!</h1>
+          <p class="v-sub" id="vr-sub"></p>
+        </header>
+        <div class="v-result-grid" id="vr-grid"></div>
+        <div class="v-start-row">
+          <button class="v-btn" id="v-btn-again">다시 항해</button>
+          <button class="v-btn ghost" id="v-btn-home">시작 화면으로</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- ───────────────────────── 일시정지 ───────────────────────── -->
+    <div id="vpause" class="v-overlay hidden">
+      <div class="vp-card">
+        <h2>잠시 정박</h2>
+        <p>항해를 잠시 멈췄습니다. 준비되면 다시 출항하세요.</p>
+        <div class="vp-actions">
+          <button class="v-btn" id="vp-resume">계속 항해</button>
+          <button class="v-btn ghost" id="vp-quit">항해 마치기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="sync.js?v=17"></script>
+<script src="social-questions.js?v=1"></script>
+<script src="social.js?v=1"></script>
+</body>
+</html>
