@@ -159,6 +159,9 @@
   var syncBadge = '';
   var publishTimer = null;
   var flashTimer = null;
+  var adminRevision = 0;
+  var pendingAdminLevel = null;
+  var adminPullBusy = false;
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -262,7 +265,9 @@
       unit: unit.id,
       unitName: unit.name,
       status: live ? 'playing' : (G.state === 'result' ? 'ended' : 'menu'),
-      level: G.player ? G.level : 1,
+      level: pendingAdminLevel !== null ? pendingAdminLevel : (G.player ? G.level : 1),
+      gold: save.gold,
+      adminRevision: adminRevision,
       survivalTime: Math.round(survived),
       kills: G.player ? G.kills : 0,
       score: live ? runScoreOf(survived) : (G.state === 'result' ? (progress.lastScore || 0) : 0),
@@ -343,7 +348,10 @@
     applyProfileToUI();
     if (SYNC) {
       setBadge(SYNC.config().configured ? 'idle' : 'local');
-      if (profile.name) setTimeout(function () { publish(); }, 900);
+      if (profile.name) setTimeout(function () {
+        pullAdminState();
+        publish();
+      }, 900);
     }
   }
 
@@ -382,6 +390,40 @@
       if (syncBadge !== 'ok') setBadge('ok');
     }, function () {
       if (syncBadge !== 'error') setBadge('error');
+    });
+  }
+
+  function applyRunLevel(level) {
+    G.level = level;
+    G.xp = 0;
+    G.xpNext = level === 1 ? 5 : Math.round(7 + Math.pow(level, 1.5) * 3.1);
+    G.pendingLevel = 0;
+    if (G.player) G.player.level = level;
+  }
+
+  function pullAdminState() {
+    if (!SYNC || !profile.name || !SYNC.config().configured || adminPullBusy ||
+        typeof SYNC.getPlayerControl !== 'function') return;
+    adminPullBusy = true;
+    SYNC.getPlayerControl(SYNC.pid()).then(function (control) {
+      if (!control || control.adminRevision <= adminRevision) return;
+      adminRevision = control.adminRevision;
+      save.gold = control.gold;
+      persist();
+      pendingAdminLevel = Math.max(1, Math.floor(control.level));
+      if (isLiveState(G.state) && G.player) {
+        applyRunLevel(pendingAdminLevel);
+        pendingAdminLevel = null;
+        syncHUD(0);
+      } else if (G.state === 'menu') {
+        renderMenu();
+      }
+    }, function () {
+      if (syncBadge !== 'error') setBadge('error');
+    }).then(function () {
+      adminPullBusy = false;
+    }, function () {
+      adminPullBusy = false;
     });
   }
 
@@ -562,6 +604,10 @@
       target.tagName === 'SELECT' ||
       target.isContentEditable
     );
+    if (isFormControl && G.state === 'quiz') {
+      onKeyDown(e);
+      return;
+    }
     if (isFormControl) return;
     if (KEYMAP[e.code]) { Input.keys[KEYMAP[e.code]] = true; e.preventDefault(); }
     if (e.code === 'Escape') { onEscape(); }
@@ -4552,6 +4598,9 @@
         var p = null;
         try { p = gen(hard); } catch (e) { p = null; }
         if (!p || !p.choices || p.choices.length !== 4 || p.answer < 0) continue;
+        var correctChoice = p.choices[p.answer];
+        shuffle(p.choices);
+        p.answer = p.choices.indexOf(correctChoice);
         if (!fallbackP) fallbackP = p;
         if (!seen) return p;
         var s = signature(p);
@@ -4559,7 +4608,12 @@
       }
       if (fallbackP) return fallbackP;
       var fb = FALLBACK[id] ? FALLBACK[id]() : FALLBACK.frac();
-      if (fb && seen) seen[signature(fb)] = 1;
+      if (fb) {
+        var correctChoice = fb.choices[fb.answer];
+        shuffle(fb.choices);
+        fb.answer = fb.choices.indexOf(correctChoice);
+        if (seen) seen[signature(fb)] = 1;
+      }
       return fb;
     }
 
@@ -4819,6 +4873,10 @@
     G.unit = MATHBANK.unitById(menuUnit);
     resetGame();
     G.player = makePlayer(G.cls);
+    if (pendingAdminLevel !== null) {
+      applyRunLevel(pendingAdminLevel);
+      pendingAdminLevel = null;
+    }
     G.player.x = 0;
     G.player.y = 0;
     G.state = 'play';
@@ -5218,6 +5276,12 @@
       '<h2>' + q.title + '</h2>' +
       '<p>' + q.sub + '</p></div>' +
       '<div class="quiz-q">' + q.prob.q + '</div>' +
+      '<form class="quiz-input" id="quiz-answer-form">' +
+      '<label for="quiz-answer-input">키보드로 답 입력</label>' +
+      '<div class="quiz-input-row">' +
+      '<input id="quiz-answer-input" type="text" inputmode="text" autocomplete="off" placeholder="정답을 입력하세요" />' +
+      '<button class="btn primary" type="submit">확인</button>' +
+      '</div></form>' +
       '<div class="quiz-choices">';
     for (var i = 0; i < q.prob.choices.length; i++) {
       html += '<button class="qchoice" data-i="' + i + '"><span class="qnum">' + (i + 1) + '</span><span class="qtext">' + q.prob.choices[i] + '</span></button>';
@@ -5232,6 +5296,20 @@
       btns[b].addEventListener('click', function () {
         answerQuiz(parseInt(this.getAttribute('data-i'), 10));
       });
+    }
+    var form = $('quiz-answer-form');
+    var input = $('quiz-answer-input');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        submitTypedQuiz();
+      });
+    }
+    if (input) {
+      setTimeout(function () {
+        input.focus();
+        input.select();
+      }, 0);
     }
   }
 
@@ -5252,6 +5330,8 @@
   function answerQuiz(idx) {
     var q = quizState;
     if (!q || q.locked) return;
+    var chosenText = typeof idx === 'string' ? idx : null;
+    if (chosenText !== null) idx = -1;
     var btns = $('modal').querySelectorAll('.qchoice');
     var fb = $('quiz-feedback');
     var ok = idx === q.prob.answer;
@@ -5273,12 +5353,14 @@
       else okMsg = q.firstTry ? '첫 시도 성공 — 정답 보너스가 적용됩니다.' : '정답입니다. 카드가 열립니다.';
       fb.innerHTML = '<span class="ok">정답!</span> ' + okMsg +
         '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
-      logQuizSafe(q.prob, q.prob.choices[idx], q.firstTry);
+      logQuizSafe(q.prob, chosenText !== null ? chosenText : q.prob.choices[idx], q.firstTry);
       showQuizContinue('계속');
     } else {
       q.attempts++;
-      btns[idx].classList.add('wrong');
-      btns[idx].disabled = true;
+      if (idx >= 0 && btns[idx]) {
+        btns[idx].classList.add('wrong');
+        btns[idx].disabled = true;
+      }
       Audio.deny();
       if (q.attempts >= 2) {
         q.locked = true;
@@ -5290,13 +5372,45 @@
         }
         fb.innerHTML = '<span class="no">두 번 모두 아쉬웠습니다.</span> 정답은 ' + q.prob.choices[q.prob.answer] + ' 입니다.' +
           '<div class="hintbox"><b>풀이</b> · ' + q.prob.sol + '</div>';
-        logQuizSafe(q.prob, q.prob.choices[idx], false);
+        logQuizSafe(q.prob, chosenText !== null ? chosenText : q.prob.choices[idx], false);
         showQuizContinue('계속 (보상 축소)');
       } else {
         fb.innerHTML = '<span class="no">다시 한 번!</span> 한 번 더 도전할 수 있습니다.' +
           '<div class="hintbox"><b>힌트</b> · ' + q.prob.hint + '</div>';
       }
     }
+  }
+
+  function normalizeQuizAnswer(value) {
+    var s = plainText(value);
+    s = s.replace(/&nbsp;/gi, ' ')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, '')
+      .replace(/,/g, '')
+      .toLowerCase();
+    s = s.replace(/(개|cm2|cm²|m2|m²|km|cm|m|kg|원)$/g, '');
+    return s;
+  }
+
+  function submitTypedQuiz() {
+    var q = quizState;
+    var input = $('quiz-answer-input');
+    if (!q || q.locked || !input) return;
+    var typed = input.value.trim();
+    if (!typed) {
+      input.focus();
+      return;
+    }
+    var normalized = normalizeQuizAnswer(typed);
+    var choices = q.prob.choices;
+    for (var i = 0; i < choices.length; i++) {
+      if (normalizeQuizAnswer(choices[i]) === normalized) {
+        input.value = '';
+        answerQuiz(i);
+        return;
+      }
+    }
+    answerQuiz(typed);
   }
 
   function showQuizContinue(label) {
@@ -5906,6 +6020,7 @@
     } else if (G.state === 'menu') {
       if (e.key === 'Enter') { startRun(menuSel); }
     } else if (G.state === 'quiz') {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (/^[1-4]$/.test(e.key)) {
         var btns = $('modal') ? $('modal').querySelectorAll('.qchoice') : [];
         var n = parseInt(e.key, 10) - 1;
@@ -5948,6 +6063,7 @@
     /* 서버 하트비트 — 8초마다 현재 상태를 올립니다. */
     setInterval(function () {
       if (document.hidden) return;
+      pullAdminState();
       publish();
     }, HEARTBEAT_MS);
     document.addEventListener('visibilitychange', function () {

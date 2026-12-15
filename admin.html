@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
 <meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=15" />
+<link rel="stylesheet" href="styles.css?v=16" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 </head>
 <body class="admin">
@@ -80,7 +80,7 @@
   <div class="modal adm-modal" id="adm-modal-body"></div>
 </div>
 
-<script src="sync.js?v=14"></script>
+<script src="sync.js?v=15"></script>
 <script>
 (function () {
   'use strict';
@@ -188,8 +188,12 @@
   /* ------------------------------------------------------------ 데이터 수집 */
   function mergeLocal(remote) {
     var map = {};
+    var remoteById = {};
     var i;
-    for (i = 0; i < remote.length; i++) map[remote[i].id] = remote[i];
+    for (i = 0; i < remote.length; i++) {
+      map[remote[i].id] = remote[i];
+      remoteById[remote[i].id] = remote[i];
+    }
     var local = S.localAll();
     for (i = 0; i < local.length; i++) {
       var l = local[i];
@@ -197,7 +201,15 @@
       if (!r || (l.lastHeartbeat || 0) > (r.lastHeartbeat || 0)) map[l.id] = l;
     }
     var out = [];
-    for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.push(map[k]);
+    for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) {
+      var player = map[k];
+      if (remoteById[k]) {
+        player.level = remoteById[k].level;
+        player.gold = remoteById[k].gold;
+        player.adminRevision = remoteById[k].adminRevision;
+      }
+      out.push(player);
+    }
     out.sort(function (a, b) {
       var pa = isOnline(a) ? 0 : 1, pb = isOnline(b) ? 0 : 1;
       if (pa !== pb) return pa - pb;
@@ -480,12 +492,12 @@
   function renderTable() {
     var rows = filtered();
     var head = '<thead><tr>' +
-      '<th>이름</th><th>반</th><th>선택 단원</th><th>푼 문제</th>' +
-      '<th>첫 시도</th><th>전체</th><th>단원별 정답률</th><th>최고 점수</th><th>마지막 접속</th>' +
+      '<th>이름</th><th>반</th><th>선택 단원</th><th>레벨</th><th>골드</th><th>푼 문제</th>' +
+      '<th>첫 시도</th><th>전체</th><th>단원별 정답률</th><th>최고 점수</th><th>마지막 접속</th><th>관리</th>' +
       '</tr></thead>';
     var body = '<tbody>';
     if (!rows.length) {
-      body += '<tr><td colspan="9"><div class="empty">조건에 맞는 학생 기록이 없습니다.<br />' +
+      body += '<tr><td colspan="12"><div class="empty">조건에 맞는 학생 기록이 없습니다.<br />' +
         '학생이 게임에서 이름을 입력하고 문제를 풀면 여기에 쌓입니다.</div></td></tr>';
     } else {
       var qs = 0, ft = 0, tc = 0, best = 0, latest = 0;
@@ -501,12 +513,14 @@
         '<td class="t-name">전체 (' + rows.length + '명)</td>' +
         '<td class="t-dim">—</td>' +
         '<td class="t-dim">—</td>' +
+        '<td class="t-dim">—</td>' +
+        '<td class="t-dim">—</td>' +
         '<td class="t-num">' + qs + '</td>' +
         '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta1) + '">' + ta1 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-num">' + (qs ? '<span class="acc ' + tone(ta2) + '">' + ta2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-dim">' + (rows.length === 1 ? '한 명 기준' : '학생 평균') + '</td>' +
         '<td class="t-num">' + (best ? Number(best).toLocaleString() : '—') + '</td>' +
-        '<td class="t-dim">' + ago(latest) + '</td>' +
+        '<td class="t-dim">' + ago(latest) + '</td><td class="t-dim">—</td>' +
         '</tr>';
     }
     for (var i = 0; i < rows.length; i++) {
@@ -525,12 +539,17 @@
         '<td class="t-name">' + esc(p.name || '이름 없음') + '</td>' +
         '<td>' + (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '<span class="chip muted">—</span>') + '</td>' +
         '<td class="t-dim">' + esc(p.unitName || unitLabel(p.unit)) + '</td>' +
+        '<td class="t-num">' + (p.level || 1) + '</td>' +
+        '<td class="t-num gold-value">' + Number(p.gold || 0).toLocaleString() + '</td>' +
         '<td class="t-num">' + (p.questionsSolved || 0) + '</td>' +
         '<td class="t-num">' + (p.questionsSolved ? '<span class="acc ' + tone(a1) + '">' + a1 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td class="t-num">' + (p.questionsSolved ? '<span class="acc ' + tone(a2) + '">' + a2 + '%</span>' : '<span class="t-dim">—</span>') + '</td>' +
         '<td><div class="t-units">' + (minis || '<span class="t-dim">—</span>') + '</div></td>' +
         '<td class="t-num">' + (p.bestScore ? Number(p.bestScore).toLocaleString() : '—') + '</td>' +
         '<td class="t-dim">' + ago(p.lastHeartbeat) + '</td>' +
+        '<td><button class="adm-btn edit-player" data-player-id="' + esc(p.id) + '"' +
+        (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : '') +
+        '>수정</button></td>' +
         '</tr>';
     }
     body += '</tbody>';
@@ -581,6 +600,86 @@
   function closeModal() {
     $('adm-modal').classList.add('hidden');
     $('adm-modal-body').innerHTML = '';
+  }
+
+  function openPlayerEditPassword(player) {
+    openModal(
+      '<div class="modal-head"><h2>학생 정보 수정</h2>' +
+      '<p>' + esc(player.name || '이름 없음') + ' 학생의 레벨과 골드를 수정합니다.</p></div>' +
+      '<div class="adm-field"><label for="player-edit-password">비밀번호</label>' +
+      '<input id="player-edit-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="player-edit-password-error"></div>' +
+      '<div class="modal-foot">' +
+      '<button class="adm-btn primary" id="player-edit-password-go">확인</button>' +
+      '<button class="adm-btn" id="player-edit-password-cancel">취소</button>' +
+      '</div>'
+    );
+    var input = $('player-edit-password');
+    $('player-edit-password-go').addEventListener('click', function () {
+      if (input.value !== ADMIN_PASSWORD) {
+        var error = $('player-edit-password-error');
+        error.className = 'adm-test err';
+        error.textContent = '비밀번호가 틀렸습니다.';
+        input.select();
+        return;
+      }
+      openPlayerEdit(player);
+    });
+    $('player-edit-password-cancel').addEventListener('click', closeModal);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') $('player-edit-password-go').click();
+    });
+    input.focus();
+  }
+
+  function openPlayerEdit(player) {
+    openModal(
+      '<div class="modal-head"><h2>레벨·골드 수정</h2>' +
+      '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') + '</p></div>' +
+      '<div class="adm-field"><label for="player-edit-level">레벨 (1–99)</label>' +
+      '<input id="player-edit-level" type="number" min="1" max="99" step="1" value="' + Math.min(99, Math.max(1, Number(player.level) || 1)) + '" /></div>' +
+      '<div class="adm-field"><label for="player-edit-gold">골드 (0–2,147,483,647)</label>' +
+      '<input id="player-edit-gold" type="number" min="0" max="2147483647" step="1" value="' + Math.min(2147483647, Math.max(0, Number(player.gold) || 0)) + '" /></div>' +
+      '<p class="adm-hint">온라인 학생은 다음 동기화 때 적용됩니다. 레벨은 현재 진행 중인 판에 반영되며, 골드는 영구 보유 골드입니다.</p>' +
+      '<div class="adm-test" id="player-edit-error"></div>' +
+      '<div class="modal-foot">' +
+      '<button class="adm-btn primary" id="player-edit-save">저장</button>' +
+      '<button class="adm-btn" id="player-edit-cancel">취소</button>' +
+      '</div>'
+    );
+    var saveButton = $('player-edit-save');
+    saveButton.addEventListener('click', function () {
+      var level = Number($('player-edit-level').value);
+      var gold = Number($('player-edit-gold').value);
+      var error = $('player-edit-error');
+      if (!Number.isInteger(level) || level < 1 || level > 99 ||
+          !Number.isInteger(gold) || gold < 0 || gold > 2147483647) {
+        error.className = 'adm-test err';
+        error.textContent = '레벨과 골드를 정해진 범위의 정수로 입력하세요.';
+        return;
+      }
+      saveButton.disabled = true;
+      saveButton.textContent = '저장 중…';
+      S.updatePlayerStats(player.id, level, gold).then(function (updated) {
+        if (!updated) {
+          saveButton.disabled = false;
+          saveButton.textContent = '저장';
+          error.className = 'adm-test err';
+          error.textContent = '저장 실패 · 학생 기록을 찾을 수 없습니다.';
+          return;
+        }
+        closeModal();
+        S.logEvent('관리실', player.classCode || '', 'player_update',
+          (player.name || '이름 없음') + ' · Lv.' + level + ' · 골드 ' + gold).then(null, function () { });
+        load();
+      }, function (err) {
+        saveButton.disabled = false;
+        saveButton.textContent = '저장';
+        error.className = 'adm-test err';
+        error.textContent = '저장 실패 · ' + (err && err.message ? err.message : err);
+      });
+    });
+    $('player-edit-cancel').addEventListener('click', closeModal);
   }
 
   function openSettingsPassword() {
@@ -741,6 +840,17 @@
     $('btn-csv').addEventListener('click', downloadCsv);
     $('btn-settings').addEventListener('click', openSettingsPassword);
     $('btn-reset').addEventListener('click', openReset);
+    $('adm-table').addEventListener('click', function (ev) {
+      var button = ev.target.closest('.edit-player');
+      if (!button || state.mode !== 'remote') return;
+      var playerId = button.getAttribute('data-player-id');
+      for (var i = 0; i < state.players.length; i++) {
+        if (String(state.players[i].id) === playerId) {
+          openPlayerEditPassword(state.players[i]);
+          return;
+        }
+      }
+    });
 
     $('adm-modal').addEventListener('click', function (ev) {
       if (ev.target === this) closeModal();

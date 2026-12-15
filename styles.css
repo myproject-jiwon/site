@@ -1239,6 +1239,46 @@ kbd {
   word-break: keep-all;
 }
 .quiz-q b { color: var(--gold); font-weight: 800; }
+.quiz-input {
+  margin-bottom: 11px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.24);
+}
+.quiz-input label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.quiz-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.quiz-input-row input {
+  min-width: 0;
+  height: 42px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.055);
+  color: #f4f5fd;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+}
+.quiz-input-row input:focus {
+  border-color: rgba(232, 194, 104, 0.65);
+  box-shadow: 0 0 0 3px rgba(232, 194, 104, 0.08);
+}
+.quiz-input-row .btn {
+  min-height: 42px;
+  padding: 0 16px;
+}
 .quiz-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .qchoice {
   display: flex;
@@ -1654,6 +1694,7 @@ body.admin::before {
 .adm-table tr.online td:first-child { box-shadow: inset 2px 0 0 #58d68d; }
 .adm-table .t-name { font-weight: 800; color: #fff; white-space: nowrap; }
 .adm-table .t-num { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.adm-table .gold-value { color: #ffd166; }
 .adm-table .t-dim { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 .t-units { display: flex; flex-wrap: wrap; gap: 3px; max-width: 250px; }
 .u-mini { font-family: var(--mono); font-size: 9px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: #c3c8db; white-space: nowrap; }

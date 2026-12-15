@@ -175,7 +175,7 @@
   var PLAYERS_DDL =
     'CREATE TABLE IF NOT EXISTS players (' +
     'id TEXT PRIMARY KEY, name TEXT, class_code TEXT, class_name TEXT, ' +
-    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, survival_time INTEGER DEFAULT 0, ' +
+    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
     'kills INTEGER DEFAULT 0, score INTEGER DEFAULT 0, questions_solved INTEGER DEFAULT 0, ' +
     'first_try_correct INTEGER DEFAULT 0, total_correct INTEGER DEFAULT 0, unit_stats TEXT DEFAULT \'{}\', ' +
     'last_heartbeat INTEGER DEFAULT 0, status TEXT DEFAULT \'playing\', ' +
@@ -198,7 +198,8 @@
     ['score', 'INTEGER DEFAULT 0'], ['status', 'TEXT DEFAULT \'playing\''],
     ['best_score', 'INTEGER DEFAULT 0'], ['best_time', 'INTEGER DEFAULT 0'],
     ['best_level', 'INTEGER DEFAULT 0'], ['best_kills', 'INTEGER DEFAULT 0'],
-    ['runs', 'INTEGER DEFAULT 0'], ['first_seen', 'INTEGER DEFAULT 0']
+    ['runs', 'INTEGER DEFAULT 0'], ['first_seen', 'INTEGER DEFAULT 0'],
+    ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0']
   ];
 
   var schemaPromise = null;
@@ -221,7 +222,10 @@
         }
       }
       if (!alters.length) return true;
-      return exec(alters).then(function () { return true; }, function () { return true; });
+      return exec(alters).then(function () { return true; }, function (err) {
+        schemaPromise = null;
+        throw err;
+      });
     }, function (err) {
       schemaPromise = null;
       throw err;
@@ -231,13 +235,15 @@
 
   /* ---------------------------------------------------------------- 쓰기 */
   var UPSERT_SQL =
-    'INSERT INTO players (id, name, class_code, class_name, unit, unit_name, level, survival_time, ' +
+    'INSERT INTO players (id, name, class_code, class_name, unit, unit_name, level, gold, admin_revision, survival_time, ' +
     'kills, score, questions_solved, first_try_correct, total_correct, unit_stats, last_heartbeat, status, ' +
     'best_score, best_time, best_level, best_kills, runs, first_seen) ' +
-    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
     'ON CONFLICT(id) DO UPDATE SET ' +
     'name=excluded.name, class_code=excluded.class_code, class_name=excluded.class_name, ' +
-    'unit=excluded.unit, unit_name=excluded.unit_name, level=excluded.level, ' +
+    'unit=excluded.unit, unit_name=excluded.unit_name, ' +
+    'level=CASE WHEN excluded.admin_revision=players.admin_revision THEN excluded.level ELSE players.level END, ' +
+    'gold=CASE WHEN excluded.admin_revision=players.admin_revision THEN excluded.gold ELSE players.gold END, ' +
     'survival_time=excluded.survival_time, kills=excluded.kills, score=excluded.score, ' +
     'questions_solved=excluded.questions_solved, first_try_correct=excluded.first_try_correct, ' +
     'total_correct=excluded.total_correct, unit_stats=excluded.unit_stats, ' +
@@ -255,6 +261,8 @@
       rec.unit || 'all',
       rec.unitName || '',
       Math.round(rec.level || 1),
+      Math.max(0, Math.floor(Number(rec.gold) || 0)),
+      Math.max(0, Math.floor(Number(rec.adminRevision) || 0)),
       Math.round(rec.survivalTime || 0),
       Math.round(rec.kills || 0),
       Math.round(rec.score || 0),
@@ -273,6 +281,38 @@
     ];
     return ensureSchema().then(function () {
       return exec([{ sql: UPSERT_SQL, args: args }]);
+    });
+  }
+
+  function getPlayerControl(id) {
+    return ensureSchema().then(function () {
+      return exec([{
+        sql: 'SELECT level, gold, admin_revision FROM players WHERE id=?',
+        args: [id || pid()]
+      }]);
+    }).then(function (results) {
+      var rows = rowsOf(results[0]);
+      if (!rows.length) return null;
+      return {
+        level: Number(rows[0].level) || 1,
+        gold: Math.max(0, Number(rows[0].gold) || 0),
+        adminRevision: Math.max(0, Number(rows[0].admin_revision) || 0)
+      };
+    });
+  }
+
+  function updatePlayerStats(id, level, gold) {
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE players SET level=?, gold=?, admin_revision=COALESCE(admin_revision,0)+1 WHERE id=?',
+          args: [level, gold, id]
+        },
+        { sql: 'SELECT changes() AS changed' }
+      ]);
+    }).then(function (results) {
+      var rows = rowsOf(results[1]);
+      return !!(rows.length && Number(rows[0].changed));
     });
   }
 
@@ -330,6 +370,8 @@
       unit: row.unit || '',
       unitName: row.unit_name || '',
       level: Number(row.level) || 1,
+      gold: Math.max(0, Number(row.gold) || 0),
+      adminRevision: Math.max(0, Number(row.admin_revision) || 0),
       survivalTime: Number(row.survival_time) || 0,
       kills: Number(row.kills) || 0,
       score: Number(row.score) || 0,
@@ -392,6 +434,8 @@
       id: rec.id || pid(), name: rec.name || '', class_code: rec.classCode || '',
       class_name: rec.className || '', unit: rec.unit || 'all', unit_name: rec.unitName || '',
       level: rec.level || 1, survival_time: rec.survivalTime || 0, kills: rec.kills || 0,
+      gold: Math.max(0, Math.floor(Number(rec.gold) || 0)),
+      admin_revision: Math.max(0, Math.floor(Number(rec.adminRevision) || 0)),
       score: rec.score || 0, questions_solved: rec.questionsSolved || 0,
       first_try_correct: rec.firstTryCorrect || 0, total_correct: rec.totalCorrect || 0,
       unit_stats: JSON.stringify(rec.unitStats || {}),
@@ -434,6 +478,8 @@
     ready: ensureSchema,
     test: test,
     upsertPlayer: upsertPlayer,
+    getPlayerControl: getPlayerControl,
+    updatePlayerStats: updatePlayerStats,
     logQuiz: logQuiz,
     logEvent: logEvent,
     fetchAll: fetchAll,
