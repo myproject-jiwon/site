@@ -8,8 +8,33 @@
 <meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
 <link rel="stylesheet" href="styles.css?v=17" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
+<style>
+body.admin.gate-active #adm { display:none; }
+.admin-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(7, 7, 12, .96);
+}
+.admin-gate.hidden { display: none; }
+.admin-gate-card {
+  width: min(360px, calc(100vw - 40px));
+  padding: 24px;
+  border: 1px solid rgba(232,194,104,.22);
+  border-radius: 16px;
+  background: #101019;
+  box-shadow: 0 18px 50px rgba(0,0,0,.45);
+}
+.admin-gate-card h2 { margin: 0 0 8px; }
+.admin-gate-card p { margin: 0 0 16px; color: #aaa7b9; }
+.admin-gate-card input { width: 100%; box-sizing: border-box; }
+.admin-gate-error { min-height: 20px; margin-top: 8px; color: #ff8b8b; }
+</style>
 </head>
-<body class="admin">
+<body class="admin gate-active">
 <div id="adm">
 
   <header class="adm-top">
@@ -78,6 +103,16 @@
 
 <div class="modal-layer hidden" id="adm-modal">
   <div class="modal adm-modal" id="adm-modal-body"></div>
+</div>
+
+<div class="admin-gate" id="admin-gate" role="dialog" aria-modal="true" aria-labelledby="admin-gate-title">
+  <div class="admin-gate-card">
+    <h2 id="admin-gate-title">선생님 관리실</h2>
+    <p>비밀번호를 입력하세요.</p>
+    <input class="adm-input" id="admin-gate-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" />
+    <div class="admin-gate-error" id="admin-gate-error"></div>
+    <button class="adm-btn primary" id="admin-gate-submit" type="button">입장</button>
+  </div>
 </div>
 
 <script src="sync.js?v=16"></script>
@@ -874,8 +909,39 @@
     });
   }
 
-  bind();
-  load();
+  function unlockAdmin() {
+    document.body.classList.remove('gate-active');
+    $('admin-gate').classList.add('hidden');
+    bind();
+    load();
+  }
+
+  function submitAdminPassword() {
+    var input = $('admin-gate-password');
+    if (input.value === ADMIN_PASSWORD) {
+      try { sessionStorage.setItem('arcana_admin_auth', '1'); }
+      catch (err) {}
+      unlockAdmin();
+      return;
+    }
+    $('admin-gate-error').textContent = '비밀번호가 틀렸습니다.';
+    input.select();
+  }
+
+  $('admin-gate-submit').addEventListener('click', submitAdminPassword);
+  $('admin-gate-password').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') submitAdminPassword();
+  });
+
+  var alreadyUnlocked = false;
+  try { alreadyUnlocked = sessionStorage.getItem('arcana_admin_auth') === '1'; }
+  catch (err) {}
+
+  if (alreadyUnlocked) {
+    unlockAdmin();
+  } else {
+    $('admin-gate-password').focus();
+  }
 })();
 </script>
 </body>
