@@ -223,11 +223,12 @@
         'BEGIN SELECT RAISE(IGNORE); END'
     },
     {
-      sql: 'CREATE TRIGGER IF NOT EXISTS block_unidentified_player_events ' +
+      sql: 'CREATE TRIGGER IF NOT EXISTS block_unidentified_player_events_v2 ' +
         'BEFORE INSERT ON events WHEN ' +
         '(NEW.player_id IS NOT NULL AND EXISTS (' +
         'SELECT 1 FROM players WHERE id=NEW.player_id AND kicked=1)) OR ' +
-        '(NEW.player_id IS NULL AND NEW.name<>\'관리실\') ' +
+        '(NEW.player_id IS NULL AND (NEW.name<>\'관리실\' OR ' +
+        'NEW.event_type NOT IN (\'player_kick\',\'player_un_kick\',\'player_update\',\'player_refresh\',\'reset\'))) ' +
         'BEGIN SELECT RAISE(IGNORE); END'
     }
   ];
