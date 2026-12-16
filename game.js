@@ -534,9 +534,15 @@
   loadProgress();
 
   /* ---------------------------------------------------------------- 사운드 */
+  /* Web Audio API 합성 사운드 엔진 (v2)
+     - master gain → DynamicsCompressor 로 음량을 정리해 겹치는 소리가 깨지지 않게 합니다.
+     - 오실레이터 레이어 + 필터 스윕 노이즈 + 서브베이스 + 피치 벤드 조합으로 효과음을 만듭니다.
+     - 모든 소리는 save.mute 설정(enabled)을 그대로 존중합니다. */
   var Audio = (function () {
     var actx = null;
     var master = null;
+    var comp = null;
+    var noiseBuf = null;
     var enabled = !save.mute;
 
     function ensure() {
@@ -546,49 +552,144 @@
       try {
         actx = new AC();
         master = actx.createGain();
-        master.gain.value = 0.5;
-        master.connect(actx.destination);
-      } catch (e) { actx = null; }
+        master.gain.value = 0.6;
+        if (typeof actx.createDynamicsCompressor === 'function') {
+          comp = actx.createDynamicsCompressor();
+          try {
+            comp.threshold.value = -18;
+            comp.knee.value = 20;
+            comp.ratio.value = 8;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.22;
+          } catch (e) { }
+          master.connect(comp);
+          comp.connect(actx.destination);
+        } else {
+          comp = null;
+          master.connect(actx.destination);
+        }
+      } catch (e) { actx = null; master = null; comp = null; }
       return actx;
     }
 
-    function tone(type, f0, f1, dur, vol, delay) {
-      if (!enabled) return;
+    function ready() {
+      if (!enabled) return null;
       var ac = ensure();
-      if (!ac) return;
+      if (!ac) return null;
       if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
-      var t0 = ac.currentTime + (delay || 0);
-      var osc = ac.createOscillator();
-      var g = ac.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(Math.max(20, f0), t0);
-      if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.012, dur * 0.3));
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      osc.connect(g);
-      g.connect(master);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.02);
+      return ac;
     }
 
-    function noise(dur, vol, hp) {
-      if (!enabled) return;
-      var ac = ensure();
-      if (!ac) return;
-      var len = Math.max(1, Math.floor(ac.sampleRate * dur));
+    /* 단일 오실레이터 레이어: 엔벨로프 · 피치 벤드 · 선택적 필터 스윕 */
+    function osc(ac, o) {
+      var t0 = ac.currentTime + (o.delay || 0);
+      var dur = Math.max(0.02, o.dur || 0.1);
+      var node = ac.createOscillator();
+      node.type = o.type || 'sine';
+      var f0 = Math.max(15, o.f0 || 440);
+      var f1 = Math.max(15, (typeof o.f1 === 'number' ? o.f1 : f0));
+      node.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0) {
+        if (o.linear) node.frequency.linearRampToValueAtTime(f1, t0 + dur);
+        else node.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      }
+      if (o.detune) { try { node.detune.setValueAtTime(o.detune, t0); } catch (e) { } }
+      var g = ac.createGain();
+      var peak = Math.max(0.0002, o.vol || 0.05);
+      var atk = o.attack != null ? Math.max(0.002, o.attack) : Math.min(0.012, dur * 0.25);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + Math.min(atk, dur * 0.6));
+      if (o.hold) g.gain.setValueAtTime(peak, t0 + Math.min(atk, dur * 0.6) + o.hold);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      var out = g;
+      if (o.filter) {
+        var flt = ac.createBiquadFilter();
+        flt.type = o.filter.type || 'lowpass';
+        var ff0 = Math.max(30, o.filter.f0 || 1200);
+        flt.frequency.setValueAtTime(ff0, t0);
+        if (o.filter.f1 && o.filter.f1 !== ff0) {
+          flt.frequency.exponentialRampToValueAtTime(Math.max(30, o.filter.f1), t0 + dur);
+        }
+        flt.Q.value = o.filter.q != null ? o.filter.q : 1;
+        g.connect(flt);
+        out = flt;
+      }
+      node.connect(g);
+      out.connect(master);
+      node.start(t0);
+      node.stop(t0 + dur + 0.04);
+      return node;
+    }
+
+    function noiseBuffer(ac) {
+      if (noiseBuf) return noiseBuf;
+      var len = Math.floor(ac.sampleRate * 1.5);
       var buf = ac.createBuffer(1, len, ac.sampleRate);
       var d = buf.getChannelData(0);
-      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      noiseBuf = buf;
+      return buf;
+    }
+
+    /* 필터가 움직이는 노이즈 버스트 (타격감·바람·폭발 레이어) */
+    function noise(ac, o) {
+      var t0 = ac.currentTime + (o.delay || 0);
+      var dur = Math.max(0.02, o.dur || 0.12);
       var src = ac.createBufferSource();
-      src.buffer = buf;
-      var f = ac.createBiquadFilter();
-      f.type = 'highpass';
-      f.frequency.value = hp || 900;
+      src.buffer = noiseBuffer(ac);
+      src.loop = true;
+      var flt = ac.createBiquadFilter();
+      flt.type = o.type || 'bandpass';
+      var f0 = Math.max(30, o.f0 || 1200);
+      var f1 = Math.max(30, o.f1 || f0);
+      flt.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0) flt.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      flt.Q.value = o.q != null ? o.q : 0.8;
       var g = ac.createGain();
-      g.gain.value = vol;
-      src.connect(f); f.connect(g); g.connect(master);
-      src.start();
+      var vol = Math.max(0.0002, o.vol || 0.05);
+      var atk = o.attack != null ? Math.max(0.002, o.attack) : Math.min(0.01, dur * 0.3);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(master);
+      src.start(t0, Math.random() * 1.1);
+      src.stop(t0 + dur + 0.04);
+    }
+
+    function sub(ac, f0, f1, dur, vol, delay) {
+      osc(ac, { type: 'sine', f0: f0, f1: (f1 != null ? f1 : f0), dur: dur, vol: vol, delay: delay || 0, attack: 0.008 });
+    }
+
+    /* 아르페지오: 각 음에 벨 레이어(2배음)·서브 레이어를 선택적으로 겹칩니다. */
+    function arp(ac, notes, o) {
+      o = o || {};
+      var gap = o.gap != null ? o.gap : 0.09;
+      var dur = o.dur != null ? o.dur : 0.16;
+      var vol = o.vol != null ? o.vol : 0.045;
+      var type = o.type || 'triangle';
+      for (var i = 0; i < notes.length; i++) {
+        var d = (o.delay || 0) + i * gap;
+        osc(ac, { type: type, f0: notes[i], f1: notes[i] * (o.bend || 1), dur: dur, vol: vol, delay: d, attack: 0.008, detune: o.detune || 0 });
+        if (o.bell) osc(ac, { type: 'sine', f0: notes[i] * 2, f1: notes[i] * 2, dur: dur * 0.9, vol: vol * 0.38, delay: d + 0.005, attack: 0.004 });
+        if (o.sub) sub(ac, notes[i] / 2, notes[i] / 2, dur * 1.2, vol * 0.55, d);
+      }
+    }
+
+    /* 화음: 여러 음을 동시에(또는 살짝 쪼개어) 울립니다. */
+    function chord(ac, notes, o) {
+      o = o || {};
+      for (var i = 0; i < notes.length; i++) {
+        osc(ac, {
+          type: o.type || 'triangle', f0: notes[i], f1: notes[i],
+          dur: o.dur || 0.5, vol: (o.vol || 0.03) / Math.sqrt(notes.length),
+          delay: (o.delay || 0) + i * (o.stagger || 0),
+          attack: o.attack != null ? o.attack : 0.02,
+          filter: o.filter
+        });
+      }
     }
 
     var last = {};
@@ -597,6 +698,11 @@
       if (last[key] && now - last[key] < ms) return false;
       last[key] = now;
       return true;
+    }
+
+    function defShoot(ac) {
+      osc(ac, { type: 'triangle', f0: 900, f1: 220, dur: 0.1, vol: 0.045, filter: { type: 'lowpass', f0: 3200, f1: 700 } });
+      noise(ac, { dur: 0.05, vol: 0.018, type: 'highpass', f0: 2200 });
     }
 
     return {
@@ -609,47 +715,257 @@
         if (enabled) { ensure(); }
         return enabled;
       },
-      shoot: function () {
-        if (!throttled('shoot', 55)) return;
-        tone('square', 620, 300, 0.06, 0.035);
+
+      /* UI */
+      click: function () {
+        var ac = ready(); if (!ac || !throttled('click', 40)) return;
+        osc(ac, { type: 'triangle', f0: 720, f1: 480, dur: 0.045, vol: 0.035, attack: 0.003 });
+        noise(ac, { dur: 0.025, vol: 0.012, type: 'highpass', f0: 3000 });
       },
-      slash: function () { if (throttled('slash', 70)) { noise(0.1, 0.05, 1400); tone('sawtooth', 300, 120, 0.09, 0.03); } },
-      hit: function () { if (throttled('hit', 45)) tone('triangle', 220, 140, 0.045, 0.028); },
-      crit: function () { if (throttled('crit', 60)) { tone('square', 900, 1250, 0.07, 0.05); noise(0.05, 0.03, 2400); } },
-      pickup: function () { if (throttled('pickup', 40)) tone('sine', 720, 1080, 0.05, 0.025); },
-      gold: function () { if (throttled('gold', 40)) tone('sine', 980, 1420, 0.07, 0.03); },
+      buy: function () {
+        var ac = ready(); if (!ac) return;
+        osc(ac, { type: 'triangle', f0: 760, f1: 980, dur: 0.07, vol: 0.035 });
+        osc(ac, { type: 'triangle', f0: 1140, f1: 1460, dur: 0.11, vol: 0.035, delay: 0.06 });
+        noise(ac, { dur: 0.03, vol: 0.015, type: 'highpass', f0: 5200, delay: 0.06 });
+      },
+      deny: function () {
+        var ac = ready(); if (!ac || !throttled('deny', 120)) return;
+        osc(ac, { type: 'square', f0: 170, f1: 120, dur: 0.11, vol: 0.035, filter: { type: 'lowpass', f0: 700 } });
+        osc(ac, { type: 'square', f0: 150, f1: 105, dur: 0.12, vol: 0.03, delay: 0.1, filter: { type: 'lowpass', f0: 600 } });
+        sub(ac, 70, 52, 0.14, 0.035);
+      },
+
+      /* 전투 기본 */
+      shoot: function () {
+        var ac = ready(); if (!ac || !throttled('shoot', 55)) return;
+        defShoot(ac);
+      },
+      slash: function () {
+        var ac = ready(); if (!ac || !throttled('slash', 70)) return;
+        noise(ac, { dur: 0.17, vol: 0.065, type: 'bandpass', f0: 700, f1: 3400, q: 0.9 });
+        osc(ac, { type: 'sawtooth', f0: 190, f1: 70, dur: 0.12, vol: 0.032, filter: { type: 'lowpass', f0: 1400, f1: 500 } });
+        noise(ac, { dur: 0.22, vol: 0.022, type: 'bandpass', f0: 5200, f1: 2600, q: 4, delay: 0.03 });
+        sub(ac, 90, 55, 0.1, 0.03);
+      },
+      hit: function () {
+        var ac = ready(); if (!ac || !throttled('hit', 45)) return;
+        osc(ac, { type: 'triangle', f0: 170, f1: 65, dur: 0.07, vol: 0.04 });
+        noise(ac, { dur: 0.05, vol: 0.028, type: 'lowpass', f0: 900, f1: 300 });
+      },
+      crit: function () {
+        var ac = ready(); if (!ac || !throttled('crit', 60)) return;
+        osc(ac, { type: 'square', f0: 1050, f1: 1680, dur: 0.085, vol: 0.035, filter: { type: 'highpass', f0: 600 } });
+        osc(ac, { type: 'sine', f0: 2520, f1: 2520, dur: 0.16, vol: 0.03, delay: 0.01 });
+        noise(ac, { dur: 0.09, vol: 0.03, type: 'highpass', f0: 3200, f1: 5200 });
+        sub(ac, 120, 70, 0.08, 0.035);
+      },
+      /* 무기별 발사음 */
+      weaponFire: function (id) {
+        var ac = ready(); if (!ac) return;
+        if (id === 'lightning') {
+          if (!throttled('w-lightning', 90)) return;
+          osc(ac, { type: 'sawtooth', f0: 1500, f1: 240, dur: 0.13, vol: 0.04, filter: { type: 'bandpass', f0: 3600, f1: 800, q: 1.4 } });
+          noise(ac, { dur: 0.12, vol: 0.05, type: 'bandpass', f0: 4200, f1: 900, q: 1.2 });
+          osc(ac, { type: 'square', f0: 2600, f1: 900, dur: 0.07, vol: 0.025, delay: 0.035 });
+        } else if (id === 'laser') {
+          if (!throttled('w-laser', 70)) return;
+          osc(ac, { type: 'sawtooth', f0: 2100, f1: 260, dur: 0.2, vol: 0.04, filter: { type: 'bandpass', f0: 3000, f1: 700, q: 2.2 } });
+          osc(ac, { type: 'sine', f0: 140, f1: 60, dur: 0.18, vol: 0.05 });
+          noise(ac, { dur: 0.16, vol: 0.03, type: 'highpass', f0: 2400, f1: 900 });
+        } else if (id === 'shield') {
+          if (!throttled('w-shield', 120)) return;
+          osc(ac, { type: 'triangle', f0: 520, f1: 500, dur: 0.12, vol: 0.03 });
+        } else if (id === 'flame') {
+          if (!throttled('w-flame', 120)) return;
+          noise(ac, { dur: 0.3, vol: 0.055, type: 'lowpass', f0: 500, f1: 1500, q: 0.7 });
+          noise(ac, { dur: 0.26, vol: 0.025, type: 'bandpass', f0: 2600, f1: 900, q: 0.8, delay: 0.04 });
+          sub(ac, 80, 55, 0.2, 0.035);
+        } else if (id === 'frost') {
+          if (!throttled('w-frost', 70)) return;
+          osc(ac, { type: 'sine', f0: 1980, f1: 1460, dur: 0.11, vol: 0.03 });
+          osc(ac, { type: 'triangle', f0: 2630, f1: 2960, dur: 0.09, vol: 0.02, delay: 0.015 });
+          noise(ac, { dur: 0.09, vol: 0.022, type: 'highpass', f0: 4800, f1: 3400 });
+        } else if (id === 'missile') {
+          if (!throttled('w-missile', 60)) return;
+          osc(ac, { type: 'triangle', f0: 520, f1: 980, dur: 0.14, vol: 0.04, filter: { type: 'lowpass', f0: 1600, f1: 3200 } });
+          noise(ac, { dur: 0.12, vol: 0.02, type: 'bandpass', f0: 900, f1: 2600, q: 1.2 });
+        } else if (id === 'arrow') {
+          if (!throttled('w-arrow', 55)) return;
+          osc(ac, { type: 'sawtooth', f0: 260, f1: 120, dur: 0.075, vol: 0.035, filter: { type: 'lowpass', f0: 1800, f1: 700 } });
+          noise(ac, { dur: 0.05, vol: 0.026, type: 'highpass', f0: 2800, f1: 5200 });
+        } else if (id === 'dagger') {
+          if (!throttled('w-dagger', 55)) return;
+          noise(ac, { dur: 0.05, vol: 0.032, type: 'bandpass', f0: 2200, f1: 4600, q: 2 });
+          osc(ac, { type: 'triangle', f0: 1100, f1: 700, dur: 0.05, vol: 0.02 });
+        } else if (id === 'aura') {
+          if (!throttled('w-aura', 380)) return;
+          osc(ac, { type: 'sine', f0: 784, f1: 784, dur: 0.4, vol: 0.022, attack: 0.08 });
+          osc(ac, { type: 'sine', f0: 1175, f1: 1175, dur: 0.36, vol: 0.014, attack: 0.08, delay: 0.03 });
+        } else {
+          if (!throttled('shoot', 55)) return;
+          defShoot(ac);
+        }
+      },
+      shieldHit: function () {
+        var ac = ready(); if (!ac || !throttled('shield-hit', 130)) return;
+        osc(ac, { type: 'triangle', f0: 610, f1: 580, dur: 0.14, vol: 0.03 });
+        osc(ac, { type: 'sine', f0: 1780, f1: 1720, dur: 0.16, vol: 0.02 });
+        osc(ac, { type: 'sine', f0: 2590, f1: 2540, dur: 0.1, vol: 0.012 });
+        noise(ac, { dur: 0.035, vol: 0.03, type: 'highpass', f0: 3600 });
+      },
+
+      /* 픽업 · 성장 */
+      pickup: function () {
+        var ac = ready(); if (!ac || !throttled('pickup', 40)) return;
+        osc(ac, { type: 'sine', f0: 880, f1: 1320, dur: 0.075, vol: 0.028, attack: 0.004 });
+        osc(ac, { type: 'sine', f0: 1760, f1: 1760, dur: 0.06, vol: 0.012, delay: 0.02 });
+      },
+      gold: function () {
+        var ac = ready(); if (!ac || !throttled('gold', 45)) return;
+        osc(ac, { type: 'triangle', f0: 1320, f1: 1320, dur: 0.06, vol: 0.028 });
+        osc(ac, { type: 'triangle', f0: 1760, f1: 1980, dur: 0.09, vol: 0.026, delay: 0.055 });
+        noise(ac, { dur: 0.025, vol: 0.016, type: 'highpass', f0: 5200 });
+      },
       levelup: function () {
-        tone('triangle', 523, 523, 0.11, 0.07, 0);
-        tone('triangle', 659, 659, 0.11, 0.07, 0.09);
-        tone('triangle', 784, 784, 0.11, 0.07, 0.18);
-        tone('triangle', 1046, 1046, 0.2, 0.075, 0.27);
+        var ac = ready(); if (!ac) return;
+        arp(ac, [523.25, 659.25, 783.99, 1046.5], { gap: 0.085, dur: 0.18, vol: 0.05, type: 'triangle', bell: true, sub: true });
+        osc(ac, { type: 'sine', f0: 2093, f1: 2093, dur: 0.5, vol: 0.02, delay: 0.26 });
+        noise(ac, { dur: 0.42, vol: 0.022, type: 'bandpass', f0: 700, f1: 4200, q: 0.8, delay: 0.05 });
       },
       chest: function () {
-        tone('square', 392, 392, 0.08, 0.05, 0);
-        tone('square', 523, 523, 0.08, 0.05, 0.07);
-        tone('square', 659, 659, 0.08, 0.05, 0.14);
-        tone('square', 880, 880, 0.18, 0.06, 0.21);
+        var ac = ready(); if (!ac) return;
+        noise(ac, { dur: 0.09, vol: 0.04, type: 'bandpass', f0: 420, f1: 900, q: 1.2 });
+        osc(ac, { type: 'triangle', f0: 220, f1: 320, dur: 0.1, vol: 0.035 });
+        arp(ac, [659.25, 783.99, 987.77, 1318.5], { gap: 0.075, dur: 0.22, vol: 0.045, type: 'triangle', bell: true, delay: 0.07 });
+        noise(ac, { dur: 0.35, vol: 0.018, type: 'highpass', f0: 4200, f1: 6400, delay: 0.12 });
       },
-      hurt: function () { if (throttled('hurt', 140)) { tone('sawtooth', 180, 70, 0.16, 0.06); noise(0.08, 0.04, 400); } },
-      die: function () { if (throttled('die', 90)) { noise(0.12, 0.045, 500); tone('square', 180, 60, 0.14, 0.04); } },
+      awaken: function () {
+        var ac = ready(); if (!ac) return;
+        sub(ac, 120, 42, 0.7, 0.085);
+        noise(ac, { dur: 0.9, vol: 0.045, type: 'bandpass', f0: 300, f1: 5200, q: 0.7 });
+        arp(ac, [329.63, 493.88, 659.25, 987.77], { gap: 0.1, dur: 0.22, vol: 0.055, type: 'square', bell: true, sub: true });
+        arp(ac, [1318.5, 1568, 1975.5, 2637], { gap: 0.06, dur: 0.45, vol: 0.028, type: 'sine', bell: true, delay: 0.42 });
+        chord(ac, [329.63, 493.88, 659.25, 987.77], { type: 'triangle', dur: 0.9, vol: 0.06, delay: 0.42, attack: 0.03 });
+      },
+
+      /* 피격 · 처치 */
+      hurt: function () {
+        var ac = ready(); if (!ac || !throttled('hurt', 140)) return;
+        osc(ac, { type: 'sawtooth', f0: 230, f1: 62, dur: 0.2, vol: 0.055, filter: { type: 'lowpass', f0: 1100, f1: 260 } });
+        noise(ac, { dur: 0.12, vol: 0.04, type: 'lowpass', f0: 600, f1: 160 });
+        sub(ac, 75, 42, 0.18, 0.055);
+      },
+      die: function () {
+        var ac = ready(); if (!ac || !throttled('die', 70)) return;
+        osc(ac, { type: 'sine', f0: 330, f1: 90, dur: 0.11, vol: 0.04 });
+        noise(ac, { dur: 0.11, vol: 0.04, type: 'lowpass', f0: 1400, f1: 260 });
+        sub(ac, 95, 50, 0.1, 0.035);
+      },
+
+      /* 제단 · 보스 */
+      shrine: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [660, 880, 990, 1320, 1760], { gap: 0.075, dur: 0.4, vol: 0.035, type: 'sine', bell: true });
+        noise(ac, { dur: 0.55, vol: 0.025, type: 'bandpass', f0: 500, f1: 3600, q: 0.9, delay: 0.05 });
+        sub(ac, 110, 110, 0.4, 0.03);
+      },
       bossWarn: function () {
-        tone('sawtooth', 110, 90, 0.5, 0.07, 0);
-        tone('sawtooth', 110, 90, 0.5, 0.07, 0.55);
+        var ac = ready(); if (!ac) return;
+        for (var k = 0; k < 2; k++) {
+          var d = k * 0.55;
+          osc(ac, { type: 'sawtooth', f0: 98, f1: 73, dur: 0.52, vol: 0.06, delay: d, attack: 0.05, filter: { type: 'lowpass', f0: 260, f1: 900, q: 2 } });
+          osc(ac, { type: 'sawtooth', f0: 103, f1: 76, dur: 0.52, vol: 0.045, delay: d, attack: 0.05, detune: 12 });
+          sub(ac, 49, 40, 0.55, 0.07, d);
+          noise(ac, { dur: 0.5, vol: 0.028, type: 'bandpass', f0: 180, f1: 520, q: 0.8, delay: d });
+        }
+        osc(ac, { type: 'sine', f0: 440, f1: 415, dur: 1.1, vol: 0.015, delay: 0.1, attack: 0.1 });
       },
       bossDie: function () {
-        noise(0.6, 0.08, 300);
-        tone('sawtooth', 220, 40, 0.8, 0.07);
+        var ac = ready(); if (!ac) return;
+        sub(ac, 150, 32, 0.9, 0.09);
+        noise(ac, { dur: 0.85, vol: 0.075, type: 'lowpass', f0: 2600, f1: 140, q: 0.9 });
+        noise(ac, { dur: 0.4, vol: 0.035, type: 'bandpass', f0: 3200, f1: 700, q: 1.4, delay: 0.02 });
+        osc(ac, { type: 'sawtooth', f0: 260, f1: 36, dur: 0.8, vol: 0.055, filter: { type: 'lowpass', f0: 900, f1: 180 } });
+        arp(ac, [523.25, 659.25, 783.99, 1046.5], { gap: 0.08, dur: 0.35, vol: 0.028, type: 'sine', bell: true, delay: 0.35 });
       },
-      shrine: function () { tone('sine', 660, 990, 0.14, 0.05); tone('sine', 990, 1320, 0.18, 0.04, 0.1); },
-      awaken: function () {
-        tone('square', 330, 330, 0.12, 0.06, 0);
-        tone('square', 494, 494, 0.12, 0.06, 0.1);
-        tone('square', 659, 659, 0.12, 0.06, 0.2);
-        tone('square', 988, 988, 0.35, 0.07, 0.3);
+      waveSpecial: function (kind) {
+        var ac = ready(); if (!ac) return;
+        if (kind === 'bossrush') {
+          for (var i = 0; i < 3; i++) {
+            var d = i * 0.16;
+            osc(ac, { type: 'sawtooth', f0: 147, f1: 110, dur: 0.3, vol: 0.055, delay: d, filter: { type: 'lowpass', f0: 400, f1: 1500, q: 2 } });
+            sub(ac, 55, 45, 0.22, 0.07, d);
+            noise(ac, { dur: 0.12, vol: 0.045, type: 'lowpass', f0: 900, f1: 200, delay: d });
+          }
+          return;
+        }
+        arp(ac, [523.25, 659.25, 783.99, 1046.5, 1318.5], { gap: 0.07, dur: 0.22, vol: 0.05, type: 'triangle', bell: true, sub: true });
+        noise(ac, { dur: 0.5, vol: 0.03, type: 'bandpass', f0: 1200, f1: 6000, q: 0.8, delay: 0.05 });
+        sub(ac, 65.4, 65.4, 0.5, 0.05, 0.05);
       },
-      click: function () { tone('triangle', 480, 620, 0.05, 0.035); },
-      buy: function () { tone('square', 700, 900, 0.07, 0.045); tone('square', 1100, 1400, 0.08, 0.04, 0.06); },
-      deny: function () { tone('square', 200, 140, 0.1, 0.045); }
+
+      /* 수학 문제 */
+      quizOpen: function () {
+        var ac = ready(); if (!ac) return;
+        osc(ac, { type: 'sine', f0: 440, f1: 660, dur: 0.16, vol: 0.03, attack: 0.02 });
+        osc(ac, { type: 'sine', f0: 880, f1: 660, dur: 0.2, vol: 0.022, delay: 0.07, attack: 0.02 });
+        noise(ac, { dur: 0.2, vol: 0.015, type: 'bandpass', f0: 900, f1: 3000, q: 0.8 });
+      },
+      quizCorrect: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [523.25, 659.25, 783.99, 1046.5], { gap: 0.07, dur: 0.2, vol: 0.05, type: 'triangle', bell: true });
+        chord(ac, [523.25, 659.25, 783.99], { type: 'triangle', dur: 0.45, vol: 0.045, delay: 0.21, attack: 0.02 });
+        noise(ac, { dur: 0.35, vol: 0.016, type: 'highpass', f0: 5200, f1: 7200, delay: 0.2 });
+      },
+      quizWrong: function () {
+        var ac = ready(); if (!ac) return;
+        osc(ac, { type: 'sawtooth', f0: 196, f1: 130, dur: 0.28, vol: 0.05, filter: { type: 'lowpass', f0: 900, f1: 320, q: 2 } });
+        osc(ac, { type: 'sawtooth', f0: 185, f1: 123, dur: 0.28, vol: 0.04, delay: 0.01, filter: { type: 'lowpass', f0: 800, f1: 300, q: 2 } });
+        sub(ac, 82, 48, 0.3, 0.06);
+        noise(ac, { dur: 0.16, vol: 0.03, type: 'lowpass', f0: 500, f1: 180, delay: 0.02 });
+      },
+
+      /* 1:1 대결 */
+      duelMatch: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [659.25, 987.77, 1318.5], { gap: 0.075, dur: 0.3, vol: 0.05, type: 'triangle', bell: true });
+        noise(ac, { dur: 0.32, vol: 0.022, type: 'bandpass', f0: 900, f1: 4200, q: 0.8 });
+      },
+      duelGo: function () {
+        var ac = ready(); if (!ac) return;
+        osc(ac, { type: 'triangle', f0: 660, f1: 990, dur: 0.14, vol: 0.05 });
+        osc(ac, { type: 'sine', f0: 1320, f1: 1320, dur: 0.22, vol: 0.03, delay: 0.05 });
+        noise(ac, { dur: 0.16, vol: 0.025, type: 'highpass', f0: 3000, f1: 5200 });
+      },
+      duelAttack: function () {
+        var ac = ready(); if (!ac || !throttled('duel-attack', 80)) return;
+        noise(ac, { dur: 0.14, vol: 0.05, type: 'bandpass', f0: 1200, f1: 4200, q: 1.4 });
+        osc(ac, { type: 'sawtooth', f0: 520, f1: 1180, dur: 0.13, vol: 0.035, filter: { type: 'lowpass', f0: 1200, f1: 3600 } });
+        sub(ac, 110, 70, 0.1, 0.04);
+      },
+      duelHit: function () {
+        var ac = ready(); if (!ac) return;
+        noise(ac, { dur: 0.18, vol: 0.07, type: 'lowpass', f0: 1800, f1: 180 });
+        osc(ac, { type: 'sawtooth', f0: 240, f1: 58, dur: 0.3, vol: 0.06, filter: { type: 'lowpass', f0: 1000, f1: 240 } });
+        osc(ac, { type: 'square', f0: 330, f1: 300, dur: 0.16, vol: 0.03, delay: 0.02 });
+        sub(ac, 80, 38, 0.26, 0.075);
+      },
+      duelWin: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568], { gap: 0.08, dur: 0.22, vol: 0.055, type: 'triangle', bell: true, sub: true });
+        chord(ac, [523.25, 659.25, 783.99, 1046.5], { type: 'triangle', dur: 0.9, vol: 0.055, delay: 0.5, attack: 0.02 });
+        noise(ac, { dur: 0.65, vol: 0.025, type: 'highpass', f0: 5000, f1: 7600, delay: 0.25 });
+      },
+      duelLose: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [659.25, 587.33, 493.88, 392, 329.63], { gap: 0.11, dur: 0.3, vol: 0.05, type: 'triangle', sub: true });
+        sub(ac, 110, 45, 0.7, 0.06, 0.45);
+        noise(ac, { dur: 0.45, vol: 0.025, type: 'lowpass', f0: 700, f1: 140, delay: 0.44 });
+      },
+      duelDraw: function () {
+        var ac = ready(); if (!ac) return;
+        arp(ac, [523.25, 523.25, 659.25], { gap: 0.14, dur: 0.3, vol: 0.045, type: 'triangle', bell: true });
+      }
     };
   })();
 
@@ -1542,7 +1858,7 @@
             splash: st.splash, critBonus: st.crit, maxSpeed: st.speed, hit: []
           });
         }
-        Audio.shoot();
+        Audio.weaponFire('missile');
         break;
       }
 
@@ -1558,7 +1874,7 @@
             critBonus: st.crit, hit: [], ang: a2
           });
         }
-        Audio.shoot();
+        Audio.weaponFire('arrow');
         break;
       }
 
@@ -1574,7 +1890,7 @@
             critBonus: st.crit, hit: [], poison: st.poison, ang: a3
           });
         }
-        Audio.shoot();
+        Audio.weaponFire('dagger');
         break;
       }
 
@@ -1601,6 +1917,7 @@
           cur = nxt;
         }
         addEffect({ type: 'chain', pts: pts, life: 0.18, maxLife: 0.18, color: def.color });
+        Audio.weaponFire('lightning');
         shake(1.6);
         break;
       }
@@ -1614,7 +1931,7 @@
           dmg: st.dmg * p.s.atkMul * (1 + w.dmgBonus), tick: st.tick, tickT: 0,
           life: st.duration, maxLife: st.duration, color: def.color, cds: {}
         });
-        Audio.shoot();
+        Audio.weaponFire('flame');
         break;
       }
 
@@ -1630,7 +1947,7 @@
             critBonus: st.crit, hit: [], slow: st.slow, slowDur: st.slowDur, ang: a4
           });
         }
-        Audio.shoot();
+        Audio.weaponFire('frost');
         break;
       }
 
@@ -1660,7 +1977,7 @@
             }
           }
         }
-        Audio.shoot();
+        Audio.weaponFire('laser');
         shake(w.awk ? 3 : 1.8);
         break;
       }
@@ -1694,6 +2011,7 @@
                 var scr = rollCrit(st.crit);
                 damageEnemy(se, st.dmg * p.s.atkMul * (1 + w.dmgBonus) * scr.mult, scr.crit,
                   { color: def.color, knock: st.knock, fromX: p.x, fromY: p.y });
+                Audio.shieldHit();
               }
             }
           }
@@ -1734,6 +2052,7 @@
             var en2 = near[k];
             var cr3 = rollCrit(st.crit);
             damageEnemy(en2, st.dmg * p.s.atkMul * (1 + w.dmgBonus) * cr3.mult, cr3.crit, { color: def.color });
+            Audio.weaponFire('aura');
           }
         }
         if (w.awk) {
@@ -1997,6 +2316,7 @@
 
   function triggerBossRush() {
     if (!G.player) return;
+    Audio.waveSpecial('bossrush');
     if (!G.boss || G.boss.dead) {
       var pool = ['boneking', 'arithguard', 'abyssmage'];
       var bid = pick(pool);
@@ -2018,7 +2338,7 @@
       G.waveMode = 'fever';
       banner('🔥 피버 웨이브! 골드·경험치 2배 (30초)');
       toast('피버 웨이브 — 30초 동안 골드와 경험치 2배');
-      Audio.levelup();
+      Audio.waveSpecial('fever');
       if (G.player) addEffect({ type: 'levelring', x: G.player.x, y: G.player.y, r: 180, life: 0.8, maxLife: 0.8, color: '#ffd166' });
       return;
     }
@@ -5471,6 +5791,7 @@
       '<div class="dw-count" id="duel-count">3</div>' +
       '<div class="dw-rule">⏱ ' + ds.duration + '초 · ❤ ' + DUEL_HP + ' HP · 정답은 공격, 오답은 -4 HP</div>';
     renderDuelHud();
+    Audio.duelMatch();
     ds.pollTimer = setInterval(duelPoll, 1500);
     ds.tickTimer = setInterval(duelTick, 100);
     duelPoll();
@@ -5546,7 +5867,7 @@
       void scr.offsetWidth;
       scr.classList.add('duel-hit');
     }
-    Audio.hurt();
+    Audio.duelHit();
     renderDuelHud();
     sendDuelUpdate();
     if (ds.hp <= 0) finishDuel(ds.opp.id, '상대의 공격으로 쓰러졌습니다');
@@ -5612,7 +5933,7 @@
     ds.phase = 'play';
     $('duel-wait').classList.add('hidden');
     $('duel-play').classList.remove('hidden');
-    Audio.levelup();
+    Audio.duelGo();
     loadDuelQuestion();
     renderDuelHud();
   }
@@ -5696,6 +6017,7 @@
       fb.innerHTML = '<span class="ok">정답!</span> 상대에게 <b>' + dmg + '</b> 피해와 👾 방해 몬스터를 보냈습니다' +
         (streakBonus > 0 ? ' <em>연속 보너스 +' + streakBonus + '</em>' : '');
       Audio.crit();
+      Audio.duelAttack();
       sendDuelUpdate();
       renderDuelHud();
       ds.nextTimer = setTimeout(function () {
@@ -5713,7 +6035,7 @@
         if (i === prob.answer) btns[i].classList.add('correct');
       }
       if (btns[idx]) btns[idx].classList.add('wrong');
-      Audio.deny();
+      Audio.quizWrong();
       fb.innerHTML = '<span class="no">오답!</span> 패널티 -4 HP · 정답은 ' + prob.choices[prob.answer] + ' <small>' + prob.sol + '</small>';
       sendDuelUpdate();
       renderDuelHud();
@@ -5835,7 +6157,7 @@
     resEl.innerHTML = html;
     resEl.classList.remove('hidden');
     renderDuelHud();
-    if (result === 'loss') Audio.deny(); else Audio.levelup();
+    if (result === 'loss') Audio.duelLose(); else if (result === 'win') Audio.duelWin(); else Audio.duelDraw();
     if (!ds.recordSubmitted && SYNC && SYNC.config().configured) {
       ds.recordSubmitted = true;
       try {
@@ -6689,7 +7011,7 @@
       sub: opts.sub || '', attempts: 0, locked: false, firstTry: false, outcome: false
     };
     G.state = 'quiz';
-    Audio.click();
+    Audio.quizOpen();
     renderQuiz();
   }
 
@@ -6770,7 +7092,7 @@
         btns[i].disabled = true;
         if (i === q.prob.answer) btns[i].classList.add('correct');
       }
-      Audio.levelup();
+      Audio.quizCorrect();
       var okMsg;
       if (q.reason === 'boss') okMsg = '정답! 방어막이 깨집니다.';
       else if (q.reason === 'shrine') okMsg = '정답! 큰 보상이 열립니다.';
@@ -6785,7 +7107,7 @@
         btns[idx].classList.add('wrong');
         btns[idx].disabled = true;
       }
-      Audio.deny();
+      Audio.quizWrong();
       if (q.attempts >= 2) {
         q.locked = true;
         q.outcome = false;
@@ -7595,7 +7917,8 @@
       quizState: function () { return quizState; }
     },
     bosses: BOSSES,
-    version: '1.3.0'
+    audio: Audio,
+    version: '1.3.1'
   };
 
   init();
