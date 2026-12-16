@@ -14,7 +14,7 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 
 게임 시작 시 이름이 비어 있으면 시작하지 않고 이름 칸으로 안내합니다. 입력한 이름은 게임 화면 왼쪽 위, 일시정지·결과 화면에 표시됩니다.
 
-오른쪽 **🛡️ 선생님 관리** 링크로 관리실을 새 탭에서 엽니다.
+오른쪽 **🛡️ 선생님 관리** 링크로 관리실을 새 탭에서 엽니다. `0.html`은 게임 메인 화면으로 이동하는 별칭입니다.
 
 ## 선생님 관리실 (admin.html)
 
@@ -28,7 +28,9 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 | 단원별 취약점 | 6개 단원 평균 첫 시도 정답률 막대 (낮은 단원부터) |
 | 학생별 정답률 | 이름 · 반 · 단원 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 |
 
-반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
+반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. 학생별 **강퇴**로 해당 브라우저를 게임에서 내보내고 차단할 수 있으며, **차단 해제** 후에는 학생이 게임 페이지를 새로고침해야 합니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
+
+강퇴는 브라우저에 저장된 기기 ID를 기준으로 동작합니다. 브라우저 저장 데이터를 지우거나 다른 브라우저를 쓰면 새 기기 ID가 생길 수 있으므로, 이 정적 사이트만으로 우회 불가능한 기기 차단을 보장하지는 않습니다.
 
 ## 실시간 동기화 (Turso)
 
@@ -43,7 +45,7 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 
 ```sql
 players   id, name, class_code, class_name, unit, unit_name, level, survival_time,
-          kills, score, questions_solved, first_try_correct, total_correct,
+          gold, admin_revision, kicked, kills, score, questions_solved, first_try_correct, total_correct,
           unit_stats(JSON), last_heartbeat, status, best_score, best_time,
           best_level, best_kills, runs, first_seen
 quiz_logs player_id, name, class_code, unit, question, chosen_answer,
@@ -69,7 +71,7 @@ events    name, class_code, event_type(run_start|run_end|reset), details, create
 | `ESC` | 일시정지 / 재개 |
 | `M` | 소리 켜기·끄기 |
 
-공격은 자동입니다. 이동과 선택에 집중하세요.
+공격은 자동입니다. 레벨업 카드를 고르면 캐릭터가 바라보던 방향의 맵 끝까지 자동으로 이동하며, WASD·방향키·화면 드래그로 직접 조작하면 자동 이동이 취소됩니다.
 
 ## 클래스
 
