@@ -5734,7 +5734,7 @@
     if (!m) return '';
     var coop = m.mode === 'coop';
     if (m.kind === 'quick') {
-      return '<div class="ds-title">⚡ ' + (coop ? '함께할 팀원' : '상대') + '를 찾는 중…</div>' +
+      return '<div class="ds-title">⚡ ' + (coop ? '함께할 팀원을' : '상대를') + ' 찾는 중…</div>' +
         '<div class="ds-sub">같은 단원·조건의 학생이 들어오면 자동으로 시작됩니다.</div>' +
         '<button class="duel-btn small" id="btn-duel-cancel">매칭 취소</button>';
     }
@@ -7583,6 +7583,7 @@
       Audio.quizWrong();
       if (G.duel && G.duel.active && G.duel === duelState && G.duel.phase === 'play') {
         duelQuizPenalty(q.attempts >= 2 ? 4 : 3);
+        if (duelState && duelState.finished) return;
       }
       if (q.attempts >= 2) {
         q.locked = true;
@@ -8121,7 +8122,9 @@
     $('lvl-text').textContent = 'Lv.' + G.level;
 
     var remain = Math.max(0, G.duration - G.t);
-    $('timer').textContent = G.t >= G.duration ? fmtTime(G.t) : fmtTime(remain);
+    var dgs = (G.duel && G.duel.active && G.duel === duelState) ? G.duel : null;
+    if (dgs) remain = Math.max(0, Math.ceil((dgs.startedAt + dgs.duration * 1000 - duelNow()) / 1000));
+    $('timer').textContent = (G.t >= G.duration && !dgs) ? fmtTime(G.t) : fmtTime(remain);
     $('timer').classList.toggle('danger', remain < 60 || !!G.boss);
     $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브' +
       (G.feverT > 0 ? ' · 🔥 피버 ' + Math.ceil(G.feverT) + 's' : (G.t >= G.duration ? ' · ♾ 무한 생존 ' + (G.endlessBossCount || 0) + '단계' : ''));
