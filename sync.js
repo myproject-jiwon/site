@@ -207,10 +207,18 @@
     'CREATE TABLE IF NOT EXISTS duel_rooms (' +
     'code TEXT PRIMARY KEY, mode TEXT, status TEXT, unit TEXT, seed INTEGER, duration INTEGER, ' +
     'host_id TEXT, host_name TEXT, host_class TEXT, host_hp INTEGER, host_max_hp INTEGER, host_score INTEGER, ' +
+    'host_level INTEGER DEFAULT 1, host_kills INTEGER DEFAULT 0, ' +
     'host_correct INTEGER, host_wrong INTEGER, host_attack INTEGER, host_dmg INTEGER, host_leave INTEGER, host_last INTEGER, ' +
     'guest_id TEXT, guest_name TEXT, guest_class TEXT, guest_hp INTEGER, guest_max_hp INTEGER, guest_score INTEGER, ' +
+    'guest_level INTEGER DEFAULT 1, guest_kills INTEGER DEFAULT 0, ' +
     'guest_correct INTEGER, guest_wrong INTEGER, guest_attack INTEGER, guest_dmg INTEGER, guest_leave INTEGER, guest_last INTEGER, ' +
     'winner TEXT, started_at INTEGER, finished_at INTEGER, created_at INTEGER, updated_at INTEGER)';
+
+  /* 실제 게임 대전용으로 나중에 추가된 열 — 기존 테이블에는 ALTER로 붙입니다. */
+  var DUEL_ADD_COLUMNS = [
+    ['host_level', 'INTEGER DEFAULT 1'], ['host_kills', 'INTEGER DEFAULT 0'],
+    ['guest_level', 'INTEGER DEFAULT 1'], ['guest_kills', 'INTEGER DEFAULT 0']
+  ];
 
   var DUEL_RECORDS_DDL =
     'CREATE TABLE IF NOT EXISTS duel_records (' +
@@ -269,7 +277,8 @@
       { sql: 'PRAGMA table_info(events)' },
       { sql: RANKINGS_DDL },
       { sql: DUEL_ROOMS_DDL },
-      { sql: DUEL_RECORDS_DDL }
+      { sql: DUEL_RECORDS_DDL },
+      { sql: 'PRAGMA table_info(duel_rooms)' }
     ]).then(function (results) {
       var info = rowsOf(results[3]);
       var eventInfo = rowsOf(results[4]);
@@ -287,6 +296,16 @@
         if (!eventHave[EVENT_ADD_COLUMNS[m][0]]) {
           alters.push({
             sql: 'ALTER TABLE events ADD COLUMN ' + EVENT_ADD_COLUMNS[m][0] + ' ' + EVENT_ADD_COLUMNS[m][1]
+          });
+        }
+      }
+      var duelInfo = rowsOf(results[8]);
+      var duelHave = {};
+      for (var dd = 0; dd < duelInfo.length; dd++) duelHave[duelInfo[dd].name] = true;
+      for (var dn = 0; dn < DUEL_ADD_COLUMNS.length; dn++) {
+        if (duelInfo.length && !duelHave[DUEL_ADD_COLUMNS[dn][0]]) {
+          alters.push({
+            sql: 'ALTER TABLE duel_rooms ADD COLUMN ' + DUEL_ADD_COLUMNS[dn][0] + ' ' + DUEL_ADD_COLUMNS[dn][1]
           });
         }
       }
@@ -625,7 +644,8 @@
       host: {
         id: row.host_id || '', name: row.host_name || '', classCode: row.host_class || '',
         hp: Number(row.host_hp) || 0, maxHp: Number(row.host_max_hp) || 100,
-        score: Number(row.host_score) || 0, correct: Number(row.host_correct) || 0,
+        score: Number(row.host_score) || 0, level: Number(row.host_level) || 1, kills: Number(row.host_kills) || 0,
+        correct: Number(row.host_correct) || 0,
         wrong: Number(row.host_wrong) || 0, attack: Number(row.host_attack) || 0,
         dmg: Number(row.host_dmg) || 0,
         leave: Number(row.host_leave) === 1, last: Number(row.host_last) || 0
@@ -633,7 +653,8 @@
       guest: row.guest_id ? {
         id: row.guest_id || '', name: row.guest_name || '', classCode: row.guest_class || '',
         hp: Number(row.guest_hp) || 0, maxHp: Number(row.guest_max_hp) || 100,
-        score: Number(row.guest_score) || 0, correct: Number(row.guest_correct) || 0,
+        score: Number(row.guest_score) || 0, level: Number(row.guest_level) || 1, kills: Number(row.guest_kills) || 0,
+        correct: Number(row.guest_correct) || 0,
         wrong: Number(row.guest_wrong) || 0, attack: Number(row.guest_attack) || 0,
         dmg: Number(row.guest_dmg) || 0,
         leave: Number(row.guest_leave) === 1, last: Number(row.guest_last) || 0
@@ -666,13 +687,14 @@
     opts = opts || {};
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     if (code.length < 4) return Promise.reject(new Error('방 코드는 4~8자로 입력하세요'));
+    var roomMode = opts.mode === 'coop' ? 'coop' : 'code';
     return ensureSchema().then(function () {
       return exec([
         {
           sql: 'INSERT OR IGNORE INTO duel_rooms (code, mode, status, unit, seed, duration, ' +
             'host_id, host_name, host_class, host_hp, host_max_hp, host_score, host_correct, host_wrong, host_attack, host_leave, host_last, ' +
             'created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,100,100,0,0,0,0,0,' + SERVER_MS + ',' + SERVER_MS + ',' + SERVER_MS + ')',
-          args: [code, 'code', 'waiting', opts.unit || 'all', Math.floor(Math.random() * 2147483646) + 1,
+          args: [code, roomMode, 'waiting', opts.unit || 'all', Math.floor(Math.random() * 2147483646) + 1,
             Math.max(30, Math.min(300, Math.round(opts.duration || 90))),
             me.id || pid(), me.name || '', me.classCode || '']
         },
@@ -693,7 +715,7 @@
       return exec([
         {
           sql: 'UPDATE duel_rooms SET guest_id=?, guest_name=?, guest_class=?, guest_hp=100, guest_max_hp=100, ' +
-            'guest_score=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
+            'guest_score=0, guest_level=1, guest_kills=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
             'status=\'playing\', started_at=' + SERVER_MS + '+3500, updated_at=' + SERVER_MS + ' ' +
             'WHERE code=? AND status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>?',
           args: [me.id || pid(), me.name || '', me.classCode || '', code, me.id || pid()]
@@ -722,6 +744,7 @@
     var unit = opts.unit || 'all';
     var duration = Math.max(30, Math.min(300, Math.round(opts.duration || 90)));
     var classOnly = opts.scope === 'class' && !!me.classCode;
+    var queueMode = opts.mode === 'coop' ? 'coop' : 'quick';
 
     function createQuickRoom(tries) {
       var code = 'Q' + randomDuelCode(5);
@@ -730,7 +753,7 @@
           sql: 'INSERT OR IGNORE INTO duel_rooms (code, mode, status, unit, seed, duration, ' +
             'host_id, host_name, host_class, host_hp, host_max_hp, host_score, host_correct, host_wrong, host_attack, host_leave, host_last, ' +
             'created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,100,100,0,0,0,0,0,' + SERVER_MS + ',' + SERVER_MS + ',' + SERVER_MS + ')',
-          args: [code, 'quick', 'waiting', unit, Math.floor(Math.random() * 2147483646) + 1, duration,
+          args: [code, queueMode, 'waiting', unit, Math.floor(Math.random() * 2147483646) + 1, duration,
             myId, me.name || '', me.classCode || '']
         },
         { sql: 'SELECT changes() AS changed' },
@@ -749,7 +772,7 @@
       return exec([
         {
           sql: 'UPDATE duel_rooms SET guest_id=?, guest_name=?, guest_class=?, guest_hp=100, guest_max_hp=100, ' +
-            'guest_score=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
+            'guest_score=0, guest_level=1, guest_kills=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
             'status=\'playing\', started_at=' + SERVER_MS + '+3500, updated_at=' + SERVER_MS + ' ' +
             'WHERE code=? AND status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>?',
           args: [myId, me.name || '', me.classCode || '', code, myId]
@@ -768,8 +791,8 @@
 
     function search(attempt) {
       var where = 'status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>? AND ' +
-        'updated_at>=' + SERVER_MS + '-15000 AND mode=\'quick\' AND unit=?';
-      var args = [myId, unit];
+        'updated_at>=' + SERVER_MS + '-15000 AND mode=? AND unit=?';
+      var args = [myId, queueMode, unit];
       if (classOnly) { where += ' AND host_class=?'; args.push(me.classCode); }
       return exec([
         { sql: 'SELECT code FROM duel_rooms WHERE ' + where + ' ORDER BY created_at ASC LIMIT 4', args: args }
@@ -815,10 +838,15 @@
     return ensureSchema().then(function () {
       return exec([
         {
-          sql: 'UPDATE duel_rooms SET ' + col + '_hp=?, ' + col + '_score=?, ' + col + '_correct=?, ' +
+          sql: 'UPDATE duel_rooms SET ' + col + '_hp=?, ' + col + '_max_hp=?, ' + col + '_score=?, ' +
+            col + '_level=?, ' + col + '_kills=?, ' + col + '_correct=?, ' +
             col + '_wrong=?, ' + col + '_attack=?, ' + col + '_leave=?, ' + col + '_last=' + SERVER_MS + extra + ', ' +
             'updated_at=' + SERVER_MS + ' WHERE code=? AND ' + col + '_id=? AND status=\'playing\'',
-          args: [Math.max(0, Math.round(Number(st.hp) || 0)), Math.max(0, Math.round(Number(st.score) || 0)),
+          args: [Math.max(0, Math.round(Number(st.hp) || 0)),
+            Math.max(1, Math.round(Number(st.maxHp) || 100)),
+            Math.max(0, Math.round(Number(st.score) || 0)),
+            Math.max(1, Math.round(Number(st.level) || 1)),
+            Math.max(0, Math.round(Number(st.kills) || 0)),
             Math.max(0, Math.round(Number(st.correct) || 0)), Math.max(0, Math.round(Number(st.wrong) || 0)),
             Math.max(0, Math.round(Number(st.attack) || 0)), st.leave ? 1 : 0, code, meId || pid()]
         },
