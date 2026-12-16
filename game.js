@@ -5460,6 +5460,8 @@
     var ds = duelState;
     var scr = $('duel-screen');
     scr.classList.remove('hidden', 'duel-hit');
+    var quitBtnEl = $('btn-duel-quit');
+    if (quitBtnEl) quitBtnEl.classList.remove('hidden');
     $('duel-result').classList.add('hidden');
     $('duel-play').classList.add('hidden');
     var waitEl = $('duel-wait');
@@ -5827,6 +5829,8 @@
       '</div>';
     $('duel-play').classList.add('hidden');
     $('duel-wait').classList.add('hidden');
+    var quitBtn2 = $('btn-duel-quit');
+    if (quitBtn2) quitBtn2.classList.add('hidden');
     var resEl = $('duel-result');
     resEl.innerHTML = html;
     resEl.classList.remove('hidden');
