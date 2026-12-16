@@ -166,12 +166,17 @@
   var publishTimer = null;
   var flashTimer = null;
   var adminRevision = 0;
+  var reloadRevision = 0;
+  var reloadRevisionReady = false;
   var pendingAdminLevel = null;
   var adminPullBusy = false;
   var deviceKicked = false;
   var kickStatusReady = false;
   var autoMoveTarget = null;
   var exitSent = false;
+  var refreshPending = false;
+  var isRefreshing = false;
+  var RUN_SNAPSHOT_KEY = 'arcanagate_run_refresh_v1';
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -406,7 +411,7 @@
   /* 창/탭/폰이 닫힐 때 — 플레이 중이면 'ended'를 한 번만 keepalive로 올립니다.
      pagehide와 beforeunload가 연달아 와도 exitSent 가드로 한 번만 보냅니다. */
   function sendExitRecord() {
-    if (exitSent || !SYNC || !profile.name) return;
+    if (exitSent || isRefreshing || deviceKicked || !SYNC || !profile.name) return;
     if (!G.player || !isLiveState(G.state)) return;
     exitSent = true;
     var rec = currentRecord();
@@ -460,18 +465,31 @@
         forceKick();
         return;
       }
-      if (control.adminRevision <= adminRevision) return;
-      adminRevision = control.adminRevision;
-      save.gold = control.gold;
-      persist();
-      pendingAdminLevel = Math.max(1, Math.floor(control.level));
-      if (isLiveState(G.state) && G.player) {
-        applyRunLevel(pendingAdminLevel);
-        pendingAdminLevel = null;
-        syncHUD(0);
-      } else if (G.state === 'menu') {
-        renderMenu();
+      var nextReloadRevision = Math.max(0, Math.floor(Number(control.reloadRevision) || 0));
+      if (!reloadRevisionReady) {
+        reloadRevision = nextReloadRevision;
+        reloadRevisionReady = true;
+      } else if (nextReloadRevision > reloadRevision) {
+        reloadRevision = nextReloadRevision;
+        refreshPending = true;
+        if (G.state !== 'play' && G.state !== 'pause') {
+          toast('새로고침 예약됨 · 현재 선택을 마치면 게임을 보존하고 새로고침합니다');
+        }
       }
+      if (control.adminRevision > adminRevision) {
+        adminRevision = control.adminRevision;
+        save.gold = control.gold;
+        persist();
+        pendingAdminLevel = Math.max(1, Math.floor(control.level));
+        if (isLiveState(G.state) && G.player) {
+          applyRunLevel(pendingAdminLevel);
+          pendingAdminLevel = null;
+          syncHUD(0);
+        } else if (G.state === 'menu') {
+          renderMenu();
+        }
+      }
+      performPendingRefresh();
     }, function () {
       kickStatusReady = true;
       if (syncBadge !== 'error') setBadge('error');
@@ -488,14 +506,14 @@
   }
 
   function logEventSafe(type, details) {
-    if (!SYNC || !profile.name) return;
+    if (deviceKicked || !SYNC || !profile.name) return;
     try {
-      SYNC.logEvent(profile.name, profile.group, type, details).then(null, function () { });
+      SYNC.logEvent(profile.name, profile.group, type, details, SYNC.pid()).then(null, function () { });
     } catch (err) { }
   }
 
   function logQuizSafe(prob, chosen, firstTry) {
-    if (!SYNC || !profile.name || !prob) return;
+    if (deviceKicked || !SYNC || !profile.name || !prob) return;
     try {
       SYNC.logQuiz({
         playerId: SYNC.pid(),
@@ -4963,6 +4981,81 @@
     G.quiz = { total: 0, first: 0, correct: 0, byUnit: {} };
   }
 
+  function performPendingRefresh() {
+    if (!refreshPending || (G.state !== 'play' && G.state !== 'pause') || !G.player) return;
+    var game = {};
+    for (var key in G) {
+      if (!Object.prototype.hasOwnProperty.call(G, key) ||
+          key === 'boss' || key === 'cls' || key === 'unit') continue;
+      game[key] = G[key];
+    }
+    var snapshot = {
+      expiresAt: Date.now() + 120000,
+      state: G.state,
+      classId: G.cls && G.cls.id,
+      unitId: G.unitId,
+      bossId: G.boss && G.boss.id,
+      autoMoveTarget: autoMoveTarget,
+      menuSel: menuSel,
+      menuUnit: menuUnit,
+      adminRevision: adminRevision,
+      reloadRevision: reloadRevision,
+      game: game
+    };
+    try {
+      window.sessionStorage.setItem(RUN_SNAPSHOT_KEY, JSON.stringify(snapshot));
+    } catch (err) {
+      refreshPending = false;
+      toast('새로고침을 취소했습니다 · 게임 상태를 저장할 수 없습니다');
+      return;
+    }
+    refreshPending = false;
+    isRefreshing = true;
+    window.location.reload();
+  }
+
+  function restoreRunSnapshot() {
+    var raw;
+    try {
+      raw = window.sessionStorage.getItem(RUN_SNAPSHOT_KEY);
+      if (raw) window.sessionStorage.removeItem(RUN_SNAPSHOT_KEY);
+    } catch (err) {
+      return false;
+    }
+    if (!raw) return false;
+    try {
+      var snapshot = JSON.parse(raw);
+      if (!snapshot || snapshot.expiresAt < Date.now() || !snapshot.game ||
+          !snapshot.game.player || !snapshot.classId ||
+          (snapshot.state !== 'play' && snapshot.state !== 'pause')) return false;
+      for (var key in snapshot.game) {
+        if (Object.prototype.hasOwnProperty.call(snapshot.game, key)) G[key] = snapshot.game[key];
+      }
+      G.cls = classById(snapshot.classId);
+      G.unitId = snapshot.unitId || 'all';
+      G.unit = MATHBANK.unitById(G.unitId);
+      G.boss = null;
+      if (snapshot.bossId) {
+        for (var i = 0; i < G.enemies.length; i++) {
+          if (G.enemies[i].id === snapshot.bossId) { G.boss = G.enemies[i]; break; }
+        }
+      }
+      G.state = 'play';
+      autoMoveTarget = snapshot.autoMoveTarget || null;
+      menuSel = snapshot.menuSel || G.cls.id;
+      menuUnit = snapshot.menuUnit || G.unitId;
+      adminRevision = Math.max(0, Number(snapshot.adminRevision) || 0);
+      reloadRevision = Math.max(0, Number(snapshot.reloadRevision) || 0);
+      reloadRevisionReady = true;
+      Input.keys = {};
+      exitSent = false;
+      return snapshot.state;
+    } catch (err) {
+      showError('진행 중인 게임 상태를 복구하지 못했습니다.');
+      return false;
+    }
+  }
+
   function startRun(classId) {
     if (!profile.name) { requireName(); return; }
     if (!/^6-[1-6]$/.test(profile.group)) { requireGroup(); return; }
@@ -6099,6 +6192,10 @@
 
   function loop(ts) {
     requestAnimationFrame(loop);
+    if (refreshPending && (G.state === 'play' || G.state === 'pause')) {
+      performPendingRefresh();
+      if (isRefreshing) return;
+    }
     if (!prevTs) prevTs = ts;
     var dt = Math.min(0.05, (ts - prevTs) / 1000);
     prevTs = ts;
@@ -6161,8 +6258,18 @@
 
   /* ---------------------------------------------------------------- 초기화 */
   function init() {
+    var resumedState = restoreRunSnapshot();
     initProfileUI();
-    renderMenu();
+    if (resumedState) {
+      $('menu').classList.add('hidden');
+      $('hud').classList.remove('hidden');
+      renderSlots();
+      syncHUD(0);
+      applyProfileToUI();
+      if (resumedState === 'pause') pauseGame();
+    } else {
+      renderMenu();
+    }
     $('btn-start').addEventListener('click', function () { startRun(menuSel); });
     $('btn-pause').addEventListener('click', function () {
       if (G.state === 'play') pauseGame();

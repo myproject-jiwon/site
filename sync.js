@@ -180,7 +180,7 @@
   var PLAYERS_DDL =
     'CREATE TABLE IF NOT EXISTS players (' +
     'id TEXT PRIMARY KEY, name TEXT, class_code TEXT, class_name TEXT, ' +
-    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, kicked INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
+    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, reload_revision INTEGER DEFAULT 0, kicked INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
     'kills INTEGER DEFAULT 0, score INTEGER DEFAULT 0, questions_solved INTEGER DEFAULT 0, ' +
     'first_try_correct INTEGER DEFAULT 0, total_correct INTEGER DEFAULT 0, unit_stats TEXT DEFAULT \'{}\', ' +
     'last_heartbeat INTEGER DEFAULT 0, status TEXT DEFAULT \'playing\', ' +
@@ -189,7 +189,7 @@
 
   var EVENTS_DDL =
     'CREATE TABLE IF NOT EXISTS events (' +
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, class_code TEXT, ' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, class_code TEXT, player_id TEXT, ' +
     'event_type TEXT, details TEXT, created_at INTEGER)';
 
   var QUIZ_DDL =
@@ -205,7 +205,31 @@
     ['best_level', 'INTEGER DEFAULT 0'], ['best_kills', 'INTEGER DEFAULT 0'],
     ['runs', 'INTEGER DEFAULT 0'], ['first_seen', 'INTEGER DEFAULT 0'],
     ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0'],
+    ['reload_revision', 'INTEGER DEFAULT 0'],
     ['kicked', 'INTEGER DEFAULT 0']
+  ];
+
+  var EVENT_ADD_COLUMNS = [['player_id', 'TEXT']];
+  var SERVER_WRITE_GUARDS = [
+    {
+      sql: 'CREATE TRIGGER IF NOT EXISTS block_kicked_player_updates ' +
+        'BEFORE UPDATE ON players WHEN OLD.kicked=1 AND NEW.kicked=1 ' +
+        'BEGIN SELECT RAISE(IGNORE); END'
+    },
+    {
+      sql: 'CREATE TRIGGER IF NOT EXISTS block_kicked_quiz_logs ' +
+        'BEFORE INSERT ON quiz_logs WHEN EXISTS (' +
+        'SELECT 1 FROM players WHERE id=NEW.player_id AND kicked=1) ' +
+        'BEGIN SELECT RAISE(IGNORE); END'
+    },
+    {
+      sql: 'CREATE TRIGGER IF NOT EXISTS block_unidentified_player_events ' +
+        'BEFORE INSERT ON events WHEN ' +
+        '(NEW.player_id IS NOT NULL AND EXISTS (' +
+        'SELECT 1 FROM players WHERE id=NEW.player_id AND kicked=1)) OR ' +
+        '(NEW.player_id IS NULL AND NEW.name<>\'관리실\') ' +
+        'BEGIN SELECT RAISE(IGNORE); END'
+    }
   ];
 
   var schemaPromise = null;
@@ -216,9 +240,11 @@
       { sql: PLAYERS_DDL },
       { sql: EVENTS_DDL },
       { sql: QUIZ_DDL },
-      { sql: 'PRAGMA table_info(players)' }
+      { sql: 'PRAGMA table_info(players)' },
+      { sql: 'PRAGMA table_info(events)' }
     ]).then(function (results) {
       var info = rowsOf(results[3]);
+      var eventInfo = rowsOf(results[4]);
       var have = {};
       for (var i = 0; i < info.length; i++) have[info[i].name] = true;
       var alters = [];
@@ -227,8 +253,22 @@
           alters.push({ sql: 'ALTER TABLE players ADD COLUMN ' + ADD_COLUMNS[j][0] + ' ' + ADD_COLUMNS[j][1] });
         }
       }
-      if (!alters.length) return true;
-      return exec(alters).then(function () { return true; }, function (err) {
+      var eventHave = {};
+      for (var k = 0; k < eventInfo.length; k++) eventHave[eventInfo[k].name] = true;
+      for (var m = 0; m < EVENT_ADD_COLUMNS.length; m++) {
+        if (!eventHave[EVENT_ADD_COLUMNS[m][0]]) {
+          alters.push({
+            sql: 'ALTER TABLE events ADD COLUMN ' + EVENT_ADD_COLUMNS[m][0] + ' ' + EVENT_ADD_COLUMNS[m][1]
+          });
+        }
+      }
+      var migrate = alters.length ? exec(alters) : Promise.resolve();
+      return migrate.then(function () {
+        return exec(SERVER_WRITE_GUARDS).then(function () { return true; });
+      }, function (err) {
+        schemaPromise = null;
+        throw err;
+      }).then(null, function (err) {
         schemaPromise = null;
         throw err;
       });
@@ -255,7 +295,8 @@
     'total_correct=excluded.total_correct, unit_stats=excluded.unit_stats, ' +
     'last_heartbeat=excluded.last_heartbeat, status=excluded.status, ' +
     'best_score=excluded.best_score, best_time=excluded.best_time, ' +
-    'best_level=excluded.best_level, best_kills=excluded.best_kills, runs=excluded.runs';
+    'best_level=excluded.best_level, best_kills=excluded.best_kills, runs=excluded.runs ' +
+    'WHERE COALESCE(players.kicked,0)=0';
 
   function playerArgs(rec) {
     var now = Date.now();
@@ -314,7 +355,7 @@
   function getPlayerControl(id) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'SELECT level, gold, admin_revision, kicked FROM players WHERE id=?',
+        sql: 'SELECT level, gold, admin_revision, reload_revision, kicked FROM players WHERE id=?',
         args: [id || pid()]
       }]);
     }).then(function (results) {
@@ -324,6 +365,7 @@
         level: Number(rows[0].level) || 1,
         gold: Math.max(0, Number(rows[0].gold) || 0),
         adminRevision: Math.max(0, Number(rows[0].admin_revision) || 0),
+        reloadRevision: Math.max(0, Number(rows[0].reload_revision) || 0),
         kicked: Number(rows[0].kicked) === 1
       };
     });
@@ -359,28 +401,53 @@
     });
   }
 
+  function requestRefreshActive() {
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE players SET reload_revision=COALESCE(reload_revision,0)+1 ' +
+            'WHERE status=\'playing\' AND last_heartbeat>=? AND COALESCE(kicked,0)=0',
+          args: [Date.now() - 20000]
+        },
+        { sql: 'SELECT changes() AS changed' }
+      ]);
+    }).then(function (results) {
+      var rows = rowsOf(results[1]);
+      return rows.length ? Number(rows[0].changed) || 0 : 0;
+    });
+  }
+
   function logQuiz(row) {
     return ensureSchema().then(function () {
       return exec([{
         sql: 'INSERT INTO quiz_logs (player_id, name, class_code, unit, question, chosen_answer, ' +
-          'correct_answer, is_first_try, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+          'correct_answer, is_first_try, created_at) ' +
+          'SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (' +
+          'SELECT 1 FROM players WHERE id=? AND COALESCE(kicked,0)=0)',
         args: [
           row.playerId || pid(), row.name || '', row.classCode || '', row.unit || '',
           String(row.question || '').slice(0, 240),
           String(row.chosen || '').slice(0, 80),
           String(row.correct || '').slice(0, 80),
           row.firstTry ? 1 : 0,
-          Date.now()
+          Date.now(),
+          row.playerId || pid()
         ]
       }]);
     });
   }
 
-  function logEvent(name, classCode, type, details) {
+  function logEvent(name, classCode, type, details, playerId) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'INSERT INTO events (name, class_code, event_type, details, created_at) VALUES (?,?,?,?,?)',
-        args: [name || '', classCode || '', type || 'event', String(details || '').slice(0, 400), Date.now()]
+        sql: 'INSERT INTO events (name, class_code, event_type, details, created_at, player_id) ' +
+          'SELECT ?,?,?,?,?,? WHERE ?=\'\' OR EXISTS (' +
+          'SELECT 1 FROM players WHERE id=? AND COALESCE(kicked,0)=0)',
+        args: [
+          name || '', classCode || '', type || 'event',
+          String(details || '').slice(0, 400), Date.now(), playerId || '',
+          playerId || '', playerId || ''
+        ]
       }]);
     });
   }
@@ -529,6 +596,7 @@
     getPlayerControl: getPlayerControl,
     updatePlayerStats: updatePlayerStats,
     updatePlayerKick: updatePlayerKick,
+    requestRefreshActive: requestRefreshActive,
     logQuiz: logQuiz,
     logEvent: logEvent,
     fetchAll: fetchAll,

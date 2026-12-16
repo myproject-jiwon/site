@@ -46,6 +46,7 @@ body.admin.gate-active #adm { display:none; }
     <div class="adm-tools">
       <span class="adm-badge" id="adm-mode">연결 확인 중</span>
       <button class="adm-btn" id="btn-refresh">새로고침</button>
+      <button class="adm-btn primary" id="btn-refresh-players">진행 중 새로고침</button>
       <button class="adm-btn" id="btn-csv">CSV 저장</button>
       <button class="adm-btn" id="btn-settings">서버 설정</button>
       <button class="adm-btn danger" id="btn-reset">데이터 초기화</button>
@@ -115,7 +116,7 @@ body.admin.gate-active #adm { display:none; }
   </div>
 </div>
 
-<script src="sync.js?v=17"></script>
+<script src="sync.js?v=18"></script>
 <script>
 (function () {
   'use strict';
@@ -739,6 +740,67 @@ body.admin.gate-active #adm { display:none; }
     input.focus();
   }
 
+  function openRefreshActive() {
+    if (state.mode !== 'remote' || !S || typeof S.requestRefreshActive !== 'function') {
+      openModal(
+        '<div class="modal-head"><h2>진행 중 새로고침</h2>' +
+        '<p>원격 서버 연결이 필요합니다.</p></div>' +
+        '<div class="modal-foot"><button class="adm-btn" id="refresh-active-close">닫기</button></div>'
+      );
+      $('refresh-active-close').addEventListener('click', closeModal);
+      return;
+    }
+
+    openModal(
+      '<div class="modal-head"><h2>진행 중 새로고침</h2>' +
+      '<p>최근 20초 안에 접속한 게임 중인 학생에게 새로고침을 요청합니다. 현재 판은 저장해 복구하고, 선택 화면 중인 학생은 선택을 마친 뒤 새로고침됩니다.</p></div>' +
+      '<div class="adm-field"><label for="refresh-active-password">관리 비밀번호</label>' +
+      '<input id="refresh-active-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="refresh-active-error"></div>' +
+      '<div class="modal-foot">' +
+      '<button class="adm-btn primary" id="refresh-active-go">요청 보내기</button>' +
+      '<button class="adm-btn" id="refresh-active-cancel">취소</button>' +
+      '</div>'
+    );
+    var input = $('refresh-active-password');
+    var button = $('refresh-active-go');
+    var error = $('refresh-active-error');
+    var submit = function () {
+      if (button.disabled) return;
+      if (input.value !== ADMIN_PASSWORD) {
+        error.className = 'adm-test err';
+        error.textContent = '비밀번호가 틀렸습니다.';
+        input.select();
+        return;
+      }
+      button.disabled = true;
+      button.textContent = '요청 중…';
+      S.requestRefreshActive().then(function (count) {
+        closeModal();
+        S.logEvent('관리실', '', 'player_refresh',
+          '진행 중인 게임 새로고침 요청 · ' + count + '명').then(null, function () { });
+        load();
+        openModal(
+          '<div class="modal-head"><h2>새로고침 요청 완료</h2>' +
+          '<p>' + count + '명의 게임 중인 학생에게 요청했습니다. 현재 선택 화면 중인 학생은 선택을 마치면 진행 상황을 보존한 채 새로고침됩니다.</p></div>' +
+          '<div class="modal-foot"><button class="adm-btn primary" id="refresh-active-done">확인</button></div>'
+        );
+        $('refresh-active-done').addEventListener('click', closeModal);
+      }, function (err) {
+        button.disabled = false;
+        button.textContent = '요청 보내기';
+        error.className = 'adm-test err';
+        error.textContent = '처리 실패 · ' + (err && err.message ? err.message : err);
+      });
+    };
+    button.addEventListener('click', submit);
+    $('refresh-active-cancel').addEventListener('click', closeModal);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') submit();
+    });
+    input.focus();
+  }
+
   function openPlayerEdit(player) {
     openModal(
       '<div class="modal-head"><h2>레벨·골드 수정</h2>' +
@@ -944,6 +1006,7 @@ body.admin.gate-active #adm { display:none; }
       load();
       setTimeout(function () { btn.disabled = false; }, 600);
     });
+    $('btn-refresh-players').addEventListener('click', openRefreshActive);
     $('btn-csv').addEventListener('click', downloadCsv);
     $('btn-settings').addEventListener('click', openSettingsPassword);
     $('btn-reset').addEventListener('click', openReset);

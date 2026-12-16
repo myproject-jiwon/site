@@ -28,9 +28,11 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 | 단원별 취약점 | 6개 단원 평균 첫 시도 정답률 막대 (낮은 단원부터) |
 | 학생별 정답률 | 이름 · 반 · 단원 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 |
 
-반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. 학생별 **강퇴**로 해당 브라우저를 게임에서 내보내고 차단할 수 있으며, **차단 해제** 후에는 학생이 게임 페이지를 새로고침해야 합니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
+반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. 학생별 **강퇴**로 해당 브라우저를 게임에서 내보내고 차단할 수 있으며, **차단 해제** 후에는 학생이 게임 페이지를 새로고침해야 합니다. **진행 중 새로고침**은 최근 20초 안에 접속한 게임 중인 학생에게 요청을 보내며, 현재 판을 저장해 복구합니다. 선택 화면이 떠 있는 학생은 선택을 마친 뒤 새로고침됩니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
 
 강퇴는 브라우저에 저장된 기기 ID를 기준으로 동작합니다. 브라우저 저장 데이터를 지우거나 다른 브라우저를 쓰면 새 기기 ID가 생길 수 있으므로, 이 정적 사이트만으로 우회 불가능한 기기 차단을 보장하지는 않습니다.
+
+강퇴된 기기의 플레이어 기록과 문제 기록은 동기화 코드와 DB 트리거에서 거부합니다. 기기 ID를 보내지 않는 구버전의 활동 이벤트도 DB에서 거부됩니다.
 
 ## 실시간 동기화 (Turso)
 
@@ -45,17 +47,17 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 
 ```sql
 players   id, name, class_code, class_name, unit, unit_name, level, survival_time,
-          gold, admin_revision, kicked, kills, score, questions_solved, first_try_correct, total_correct,
+          gold, admin_revision, reload_revision, kicked, kills, score, questions_solved, first_try_correct, total_correct,
           unit_stats(JSON), last_heartbeat, status, best_score, best_time,
           best_level, best_kills, runs, first_seen
 quiz_logs player_id, name, class_code, unit, question, chosen_answer,
           correct_answer, is_first_try, created_at
-events    name, class_code, event_type(run_start|run_end|reset), details, created_at
+events    name, class_code, player_id, event_type(run_start|run_end|reset), details, created_at
 ```
 
-테이블이 없으면 게임·관리실이 처음 열릴 때 `CREATE TABLE IF NOT EXISTS`로 만들고, 이미 있는 `players`에 빠진 열은 `ALTER TABLE`로 덧붙입니다.
+테이블이 없으면 게임·관리실이 처음 열릴 때 `CREATE TABLE IF NOT EXISTS`로 만들고, 기존 테이블의 빠진 열은 `ALTER TABLE`로 덧붙입니다. 동기화 초기화 과정에서 강퇴 기기의 기록 쓰기를 막는 DB 트리거도 설치합니다.
 
-> ⚠️ 토큰은 정적 파일(`sync.js`)에 들어 있어 사이트를 여는 사람이면 누구나 볼 수 있습니다. 학급 밖에 주소를 공개하지 말고, 공개 범위가 넓어지면 Turso에서 토큰을 새로 발급해 `sync.js`와 관리실 설정을 함께 바꾸세요.
+> ⚠️ 토큰은 정적 파일(`sync.js`)에 들어 있어 사이트를 여는 사람이면 누구나 볼 수 있습니다. DB 트리거는 앱의 정상적인 쓰기 경로를 제한하지만, 토큰으로 임의 SQL을 실행하는 것까지 막지는 못합니다. 강한 서버 측 차단이 필요하면 토큰을 브라우저에 두지 말고 인증된 백엔드 프록시를 사용하세요.
 
 ---
 
