@@ -168,6 +168,9 @@
   var adminRevision = 0;
   var pendingAdminLevel = null;
   var adminPullBusy = false;
+  var deviceKicked = false;
+  var kickStatusReady = false;
+  var autoMoveTarget = null;
   var exitSent = false;
 
   function escapeHtml(s) {
@@ -389,7 +392,7 @@
   }
 
   function publish() {
-    if (!SYNC || !profile.name) return;
+    if (deviceKicked || !SYNC || !profile.name) return;
     var rec = currentRecord();
     SYNC.localPut(rec);
     if (!SYNC.config().configured) { setBadge('local'); return; }
@@ -428,12 +431,36 @@
     if (G.player) G.player.level = level;
   }
 
+  function forceKick() {
+    if (deviceKicked) return;
+    deviceKicked = true;
+    G.over = true;
+    G.state = 'kicked';
+    quizState = null;
+    Input.keys = {};
+    closeModal();
+    hideJoystick();
+    $('hud').classList.add('hidden');
+    $('menu').classList.add('hidden');
+    openModal(
+      '<div class="modal-head"><h2>강퇴되었습니다</h2>' +
+      '<p>관리자가 이 기기의 접속을 종료하고 차단했습니다. 다시 이용하려면 관리자에게 문의하세요.</p></div>'
+    );
+  }
+
   function pullAdminState() {
-    if (!SYNC || !profile.name || !SYNC.config().configured || adminPullBusy ||
-        typeof SYNC.getPlayerControl !== 'function') return;
+    if (deviceKicked) return;
+    if (!SYNC || !SYNC.config().configured) { kickStatusReady = true; return; }
+    if (!profile.name || adminPullBusy || typeof SYNC.getPlayerControl !== 'function') return;
     adminPullBusy = true;
     SYNC.getPlayerControl(SYNC.pid()).then(function (control) {
-      if (!control || control.adminRevision <= adminRevision) return;
+      kickStatusReady = true;
+      if (!control) return;
+      if (control.kicked) {
+        forceKick();
+        return;
+      }
+      if (control.adminRevision <= adminRevision) return;
       adminRevision = control.adminRevision;
       save.gold = control.gold;
       persist();
@@ -446,6 +473,7 @@
         renderMenu();
       }
     }, function () {
+      kickStatusReady = true;
       if (syncBadge !== 'error') setBadge('error');
     }).then(function () {
       adminPullBusy = false;
@@ -636,7 +664,10 @@
       return;
     }
     if (isFormControl) return;
-    if (KEYMAP[e.code]) { Input.keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+    if (KEYMAP[e.code]) {
+      if (G.state === 'play') Input.keys[KEYMAP[e.code]] = true;
+      e.preventDefault();
+    }
     if (e.code === 'Escape') { onEscape(); }
     if (e.code === 'KeyM') { toggleMute(); }
     onKeyDown(e);
@@ -654,11 +685,7 @@
     if (KEYMAP[e.code]) { Input.keys[KEYMAP[e.code]] = false; e.preventDefault(); }
   }, { passive: false });
 
-  window.addEventListener('blur', function () {
-    Input.keys = {};
-    Input.joyActive = false;
-    Input.joyMag = 0;
-  });
+  window.addEventListener('blur', clearMovementInput);
 
   function pointerStart(id, x, y) {
     if (id !== null && Input.joyId !== null) return;
@@ -694,6 +721,16 @@
     hideJoystick();
   }
 
+  function clearMovementInput() {
+    Input.keys = {};
+    Input.joyActive = false;
+    Input.joyId = null;
+    Input.joyMag = 0;
+    Input.joyVec.x = 0;
+    Input.joyVec.y = 0;
+    hideJoystick();
+  }
+
   canvas.addEventListener('pointerdown', function (e) {
     if (G.state !== 'play') return;
     e.preventDefault();
@@ -721,10 +758,41 @@
     if (Input.keys.right) x += 1;
     if (x || y) {
       var n = norm(x, y);
+      autoMoveTarget = null;
       return { x: n.x, y: n.y, mag: 1 };
     }
-    if (Input.joyMag > 0.12) return { x: Input.joyVec.x, y: Input.joyVec.y, mag: Input.joyMag };
+    if (Input.joyMag > 0.12) {
+      autoMoveTarget = null;
+      return { x: Input.joyVec.x, y: Input.joyVec.y, mag: Input.joyMag };
+    }
+    if (autoMoveTarget && G.player) {
+      var dx = autoMoveTarget.x - G.player.x;
+      var dy = autoMoveTarget.y - G.player.y;
+      var distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance < 8) {
+        autoMoveTarget = null;
+        toast('맵 끝에 도착했습니다');
+        return { x: 0, y: 0, mag: 0 };
+      }
+      return { x: dx / distance, y: dy / distance, mag: 1 };
+    }
     return { x: 0, y: 0, mag: 0 };
+  }
+
+  function startAutoMoveToEdge() {
+    var p = G.player;
+    if (!p) return;
+    var dx = p.facing.x, dy = p.facing.y;
+    if (Math.abs(dx) + Math.abs(dy) < 0.001) dx = 1;
+    var edge = ARENA - p.r;
+    var distance = Infinity;
+    if (dx > 0) distance = Math.min(distance, (edge - p.x) / dx);
+    else if (dx < 0) distance = Math.min(distance, (-edge - p.x) / dx);
+    if (dy > 0) distance = Math.min(distance, (edge - p.y) / dy);
+    else if (dy < 0) distance = Math.min(distance, (-edge - p.y) / dy);
+    if (!isFinite(distance) || distance < 0) return;
+    autoMoveTarget = { x: p.x + dx * distance, y: p.y + dy * distance };
+    toast('자동 이동 중 · 맵 끝까지');
   }
 
   /* ---------------------------------------------------------------- 데이터 */
@@ -4674,6 +4742,7 @@
   }
 
   function openModal(html, extraClass) {
+    clearMovementInput();
     var layer = $('modal-layer');
     var m = $('modal');
     m.className = 'modal' + (extraClass ? ' ' + extraClass : '');
@@ -4852,6 +4921,7 @@
     G.duration = 600 + metaBonus().time;
     G.bossPlan[2].t = G.duration;
     G.t = 0;
+    autoMoveTarget = null;
     G.kills = 0;
     G.gold = 0;
     G.level = 1;
@@ -4896,6 +4966,12 @@
   function startRun(classId) {
     if (!profile.name) { requireName(); return; }
     if (!/^6-[1-6]$/.test(profile.group)) { requireGroup(); return; }
+    if (deviceKicked) return;
+    if (!kickStatusReady) {
+      toast('관리자 연결을 확인하고 있습니다. 잠시 후 다시 시작하세요.');
+      pullAdminState();
+      return;
+    }
     G.cls = classById(classId);
     G.unitId = menuUnit;
     G.unit = MATHBANK.unitById(menuUnit);
@@ -4931,6 +5007,7 @@
   }
 
   function endRun(victory) {
+    if (deviceKicked || G.state === 'kicked') return;
     if (G.state === 'result') return;
     G.state = 'result';
     var survived = G.t;
@@ -5239,7 +5316,7 @@
 
   function renderLevelUp() {
     var html = '<div class="modal-head"><h2>레벨 업 <span class="lvl">Lv.' + G.level + '</span></h2>' +
-      '<p>카드를 선택하세요 · 등급이 높을수록 강력합니다</p></div><div class="cards">';
+      '<p>카드 선택을 마치면 바라보던 방향으로 맵 끝까지 자동 이동합니다</p></div><div class="cards">';
     for (var i = 0; i < currentOffers.length; i++) {
       var o = currentOffers[i];
       html += '<button class="card" data-r="' + o.rarity.key + '" data-i="' + i + '">' +
@@ -5273,6 +5350,7 @@
   }
 
   function chooseOffer(i) {
+    if (deviceKicked) return;
     var o = currentOffers[i];
     if (!o) return;
     o.apply();
@@ -5287,6 +5365,7 @@
       closeModal();
       G.state = 'play';
       lastTs = 0;
+      startAutoMoveToEdge();
     }
   }
 
@@ -5457,6 +5536,7 @@
   }
 
   function finishQuiz() {
+    if (deviceKicked) { quizState = null; return; }
     var q = quizState;
     if (!q) return;
     var cb = q.onDone;
@@ -5648,6 +5728,7 @@
     var targetY = -(pre * rowH) + (boxH / 2 - rowH / 2);
     var t0 = 0;
     function step(ts) {
+      if (deviceKicked) return;
       if (!t0) t0 = ts;
       var prog = clamp((ts - t0) / 2300, 0, 1);
       var ease = 1 - Math.pow(1 - prog, 3);
@@ -5730,6 +5811,7 @@
   }
 
   function applyShrine(action, p) {
+    if (deviceKicked) return;
     closeModal();
     G.state = 'play';
     lastTs = 0;
@@ -5877,6 +5959,7 @@
   }
 
   function resumeGame() {
+    if (deviceKicked) return;
     closeModal();
     G.state = 'play';
     lastTs = 0;
@@ -6103,8 +6186,12 @@
       pullAdminState();
       publish();
     }, HEARTBEAT_MS);
+    pullAdminState();
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) publish();
+      if (!document.hidden) {
+        pullAdminState();
+        publish();
+      }
     });
 
     /* 창/탭/폰이 닫힐 때 마지막 상태를 'ended'로 남깁니다. */

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
 <meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=17" />
+<link rel="stylesheet" href="styles.css?v=18" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 <style>
 body.admin.gate-active #adm { display:none; }
@@ -115,7 +115,7 @@ body.admin.gate-active #adm { display:none; }
   </div>
 </div>
 
-<script src="sync.js?v=16"></script>
+<script src="sync.js?v=17"></script>
 <script>
 (function () {
   'use strict';
@@ -208,7 +208,7 @@ body.admin.gate-active #adm { display:none; }
   }
 
   function isOnline(p) { return p.lastHeartbeat && (Date.now() - p.lastHeartbeat) < ACTIVE_MS; }
-  function isPlaying(p) { return p.status === 'playing' && isOnline(p); }
+  function isPlaying(p) { return !p.kicked && p.status === 'playing' && isOnline(p); }
 
   function unitSummary(p) {
     var out = [];
@@ -242,6 +242,7 @@ body.admin.gate-active #adm { display:none; }
         player.level = remoteById[k].level;
         player.gold = remoteById[k].gold;
         player.adminRevision = remoteById[k].adminRevision;
+        player.kicked = remoteById[k].kicked;
       }
       out.push(player);
     }
@@ -398,7 +399,7 @@ body.admin.gate-active #adm { display:none; }
         '<div class="lc-stats">' +
         (playing
           ? '<span>Lv.<b>' + (p.level || 1) + '</b></span><span><b>' + fmtTime(p.survivalTime) + '</b> 생존</span>'
-          : '<span>' + (p.status === 'ended' ? '방금 전투 종료' : '대기 중') + '</span>') +
+          : '<span>' + (p.kicked ? '강퇴됨' : (p.status === 'ended' ? '방금 전투 종료' : '대기 중')) + '</span>') +
         '<span>' + ago(p.lastHeartbeat) + '</span></div></div>';
     }
     box.innerHTML = html;
@@ -435,7 +436,10 @@ body.admin.gate-active #adm { display:none; }
       box.innerHTML = '<div class="empty">아직 활동 기록이 없습니다.</div>';
       return;
     }
-    var label = { run_start: '시작', run_end: '종료', quiz: '오답', reset: '초기화' };
+    var label = {
+      run_start: '시작', run_end: '종료', quiz: '오답', reset: '초기화',
+      player_kick: '강퇴', player_un_kick: '차단 해제'
+    };
     var html = '';
     for (i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -571,7 +575,8 @@ body.admin.gate-active #adm { display:none; }
           UNITS[j].short + ' ' + v + '%</span>';
       }
       body += '<tr' + (isOnline(p) ? ' class="online"' : '') + '>' +
-        '<td class="t-name">' + esc(p.name || '이름 없음') + '</td>' +
+        '<td class="t-name">' + esc(p.name || '이름 없음') +
+        (p.kicked ? ' <span class="chip muted">강퇴됨</span>' : '') + '</td>' +
         '<td>' + (p.classCode ? '<span class="chip">' + esc(p.classCode) + '</span>' : '<span class="chip muted">—</span>') + '</td>' +
         '<td class="t-dim">' + esc(p.unitName || unitLabel(p.unit)) + '</td>' +
         '<td class="t-num">' + (p.level || 1) + '</td>' +
@@ -582,9 +587,14 @@ body.admin.gate-active #adm { display:none; }
         '<td><div class="t-units">' + (minis || '<span class="t-dim">—</span>') + '</div></td>' +
         '<td class="t-num">' + (p.bestScore ? Number(p.bestScore).toLocaleString() : '—') + '</td>' +
         '<td class="t-dim">' + ago(p.lastHeartbeat) + '</td>' +
-        '<td><button class="adm-btn edit-player" data-player-id="' + esc(p.id) + '"' +
+        '<td><div class="adm-row-actions">' +
+        '<button class="adm-btn edit-player" data-player-id="' + esc(p.id) + '"' +
         (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : '') +
-        '>수정</button></td>' +
+        '>수정</button>' +
+        '<button class="adm-btn ' + (p.kicked ? '' : 'danger ') + 'kick-player" data-player-id="' + esc(p.id) + '"' +
+        (state.mode !== 'remote' ? ' disabled title="원격 DB 연결이 필요합니다"' : '') +
+        '>' + (p.kicked ? '차단 해제' : '강퇴') + '</button>' +
+        '</div></td>' +
         '</tr>';
     }
     body += '</tbody>';
@@ -663,6 +673,68 @@ body.admin.gate-active #adm { display:none; }
     $('player-edit-password-cancel').addEventListener('click', closeModal);
     input.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter') $('player-edit-password-go').click();
+    });
+    input.focus();
+  }
+
+  function openPlayerKickPassword(player) {
+    var kicking = !player.kicked;
+    var action = kicking ? '강퇴' : '차단 해제';
+    openModal(
+      '<div class="modal-head"><h2>' + action + ' 확인</h2>' +
+      '<p>' + esc(player.name || '이름 없음') + ' · ' + esc(player.classCode || '반 미지정') +
+      (kicking
+        ? '<br />온라인 기기는 다음 동기화 때 종료됩니다. 저장된 브라우저 ID가 유지되는 동안 재접속이 차단됩니다.'
+        : '<br />차단 해제 후에는 학생이 게임 페이지를 새로고침해야 합니다.') + '</p></div>' +
+      '<div class="adm-field"><label for="player-kick-password">관리 비밀번호</label>' +
+      '<input id="player-kick-password" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" /></div>' +
+      '<div class="adm-test" id="player-kick-error"></div>' +
+      '<div class="modal-foot">' +
+      '<button class="adm-btn ' + (kicking ? 'danger' : 'primary') + '" id="player-kick-go">' + action + '</button>' +
+      '<button class="adm-btn" id="player-kick-cancel">취소</button>' +
+      '</div>'
+    );
+    var input = $('player-kick-password');
+    var button = $('player-kick-go');
+    var error = $('player-kick-error');
+    var submit = function () {
+      if (button.disabled) return;
+      if (input.value !== ADMIN_PASSWORD) {
+        error.className = 'adm-test err';
+        error.textContent = '비밀번호가 틀렸습니다.';
+        input.select();
+        return;
+      }
+      if (typeof S.updatePlayerKick !== 'function') {
+        error.className = 'adm-test err';
+        error.textContent = '강퇴 기능을 불러오지 못했습니다. 페이지를 새로고침하세요.';
+        return;
+      }
+      button.disabled = true;
+      button.textContent = kicking ? '강퇴 중…' : '해제 중…';
+      S.updatePlayerKick(player.id, kicking).then(function (updated) {
+        if (!updated) {
+          button.disabled = false;
+          button.textContent = action;
+          error.className = 'adm-test err';
+          error.textContent = '처리 실패 · 학생 기록을 찾을 수 없습니다.';
+          return;
+        }
+        closeModal();
+        S.logEvent('관리실', player.classCode || '', kicking ? 'player_kick' : 'player_un_kick',
+          (player.name || '이름 없음') + (kicking ? ' 기기 강퇴' : ' 기기 차단 해제')).then(null, function () { });
+        load();
+      }, function (err) {
+        button.disabled = false;
+        button.textContent = action;
+        error.className = 'adm-test err';
+        error.textContent = '처리 실패 · ' + (err && err.message ? err.message : err);
+      });
+    };
+    button.addEventListener('click', submit);
+    $('player-kick-cancel').addEventListener('click', closeModal);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') submit();
     });
     input.focus();
   }
@@ -876,12 +948,13 @@ body.admin.gate-active #adm { display:none; }
     $('btn-settings').addEventListener('click', openSettingsPassword);
     $('btn-reset').addEventListener('click', openReset);
     $('adm-table').addEventListener('click', function (ev) {
-      var button = ev.target.closest('.edit-player');
+      var button = ev.target.closest('.edit-player, .kick-player');
       if (!button || state.mode !== 'remote') return;
       var playerId = button.getAttribute('data-player-id');
       for (var i = 0; i < state.players.length; i++) {
         if (String(state.players[i].id) === playerId) {
-          openPlayerEditPassword(state.players[i]);
+          if (button.classList.contains('kick-player')) openPlayerKickPassword(state.players[i]);
+          else openPlayerEditPassword(state.players[i]);
           return;
         }
       }

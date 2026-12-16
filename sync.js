@@ -2,7 +2,7 @@
    아르카나 게이트 — 실시간 동기화 클라이언트
    Turso/libSQL HTTP pipeline API만 사용합니다. SDK도, 빌드도 없습니다.
 
-   - 게임(index.html): 하트비트·문제 기록·런 결과를 players / quiz_logs / events에 기록
+   - 게임(index.html, 0.html 별칭): 하트비트·문제 기록·런 결과를 players / quiz_logs / events에 기록
    - 관리실(admin.html): players / events를 읽어 대시보드 구성
    - 서버에 닿지 않으면 localStorage + BroadcastChannel로 자동 대체
    ========================================================================== */
@@ -180,7 +180,7 @@
   var PLAYERS_DDL =
     'CREATE TABLE IF NOT EXISTS players (' +
     'id TEXT PRIMARY KEY, name TEXT, class_code TEXT, class_name TEXT, ' +
-    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
+    'unit TEXT, unit_name TEXT, level INTEGER DEFAULT 1, gold INTEGER DEFAULT 0, admin_revision INTEGER DEFAULT 0, kicked INTEGER DEFAULT 0, survival_time INTEGER DEFAULT 0, ' +
     'kills INTEGER DEFAULT 0, score INTEGER DEFAULT 0, questions_solved INTEGER DEFAULT 0, ' +
     'first_try_correct INTEGER DEFAULT 0, total_correct INTEGER DEFAULT 0, unit_stats TEXT DEFAULT \'{}\', ' +
     'last_heartbeat INTEGER DEFAULT 0, status TEXT DEFAULT \'playing\', ' +
@@ -204,7 +204,8 @@
     ['best_score', 'INTEGER DEFAULT 0'], ['best_time', 'INTEGER DEFAULT 0'],
     ['best_level', 'INTEGER DEFAULT 0'], ['best_kills', 'INTEGER DEFAULT 0'],
     ['runs', 'INTEGER DEFAULT 0'], ['first_seen', 'INTEGER DEFAULT 0'],
-    ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0']
+    ['gold', 'INTEGER DEFAULT 0'], ['admin_revision', 'INTEGER DEFAULT 0'],
+    ['kicked', 'INTEGER DEFAULT 0']
   ];
 
   var schemaPromise = null;
@@ -313,7 +314,7 @@
   function getPlayerControl(id) {
     return ensureSchema().then(function () {
       return exec([{
-        sql: 'SELECT level, gold, admin_revision FROM players WHERE id=?',
+        sql: 'SELECT level, gold, admin_revision, kicked FROM players WHERE id=?',
         args: [id || pid()]
       }]);
     }).then(function (results) {
@@ -322,7 +323,8 @@
       return {
         level: Number(rows[0].level) || 1,
         gold: Math.max(0, Number(rows[0].gold) || 0),
-        adminRevision: Math.max(0, Number(rows[0].admin_revision) || 0)
+        adminRevision: Math.max(0, Number(rows[0].admin_revision) || 0),
+        kicked: Number(rows[0].kicked) === 1
       };
     });
   }
@@ -333,6 +335,21 @@
         {
           sql: 'UPDATE players SET level=?, gold=?, admin_revision=COALESCE(admin_revision,0)+1 WHERE id=?',
           args: [level, gold, id]
+        },
+        { sql: 'SELECT changes() AS changed' }
+      ]);
+    }).then(function (results) {
+      var rows = rowsOf(results[1]);
+      return !!(rows.length && Number(rows[0].changed));
+    });
+  }
+
+  function updatePlayerKick(id, kicked) {
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE players SET kicked=? WHERE id=?',
+          args: [kicked ? 1 : 0, id]
         },
         { sql: 'SELECT changes() AS changed' }
       ]);
@@ -398,6 +415,7 @@
       level: Number(row.level) || 1,
       gold: Math.max(0, Number(row.gold) || 0),
       adminRevision: Math.max(0, Number(row.admin_revision) || 0),
+      kicked: Number(row.kicked) === 1,
       survivalTime: Number(row.survival_time) || 0,
       kills: Number(row.kills) || 0,
       score: Number(row.score) || 0,
@@ -456,12 +474,15 @@
 
   function localPut(rec) {
     var map = jsonParse(lsGet(LS.cache), {});
+    var id = rec.id || pid();
+    var existing = map[id];
     var row = {
-      id: rec.id || pid(), name: rec.name || '', class_code: rec.classCode || '',
+      id: id, name: rec.name || '', class_code: rec.classCode || '',
       class_name: rec.className || '', unit: rec.unit || 'all', unit_name: rec.unitName || '',
       level: rec.level || 1, survival_time: rec.survivalTime || 0, kills: rec.kills || 0,
       gold: Math.max(0, Math.floor(Number(rec.gold) || 0)),
       admin_revision: Math.max(0, Math.floor(Number(rec.adminRevision) || 0)),
+      kicked: typeof rec.kicked === 'boolean' ? (rec.kicked ? 1 : 0) : (existing && Number(existing.kicked) === 1 ? 1 : 0),
       score: rec.score || 0, questions_solved: rec.questionsSolved || 0,
       first_try_correct: rec.firstTryCorrect || 0, total_correct: rec.totalCorrect || 0,
       unit_stats: JSON.stringify(rec.unitStats || {}),
@@ -507,6 +528,7 @@
     endPlayer: endPlayer,
     getPlayerControl: getPlayerControl,
     updatePlayerStats: updatePlayerStats,
+    updatePlayerKick: updatePlayerKick,
     logQuiz: logQuiz,
     logEvent: logEvent,
     fetchAll: fetchAll,
