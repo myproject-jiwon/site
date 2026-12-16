@@ -87,7 +87,10 @@
     { id: 'magnet', name: '자석', icon: '🧲', desc: '획득 범위 +12%', max: 6, base: 70, step: 55 },
     { id: 'regen', name: '재생', icon: '🌿', desc: '체력 재생 +0.25/s', max: 6, base: 90, step: 70 },
     { id: 'reroll', name: '리롤', icon: '🎲', desc: '시작 리롤 +1', max: 3, base: 150, step: 120 },
-    { id: 'fortune', name: '행운', icon: '🍀', desc: '행운 +4 (등급 상승)', max: 6, base: 100, step: 85 }
+    { id: 'fortune', name: '행운', icon: '🍀', desc: '행운 +4 (등급 상승)', max: 6, base: 100, step: 85 },
+    { id: 'armor', name: '수호의 인장', icon: '🛡️', desc: '방어력 +1.5', max: 8, base: 180, step: 130 },
+    { id: 'critDmg', name: '파멸의 각인', icon: '💥', desc: '치명타 피해 +10%', max: 8, base: 200, step: 150 },
+    { id: 'hourglass', name: '시간의 모래', icon: '⌛', desc: '최종 보스 출현 +1분 · 1회 구매', max: 1, base: 10000, step: 0 }
   ];
 
   var save = {
@@ -133,13 +136,16 @@
       atk: upgLevel('might') * 0.04,
       hp: upgLevel('vitality') * 10,
       crit: upgLevel('crit') * 0.015,
+      critDmg: upgLevel('critDmg') * 0.1,
+      armor: upgLevel('armor') * 1.5,
       atkSpeed: upgLevel('haste') * 0.03,
       spd: upgLevel('swift') * 0.02,
       gold: upgLevel('greed') * 0.12,
       pickup: upgLevel('magnet') * 0.12,
       regen: upgLevel('regen') * 0.25,
       reroll: upgLevel('reroll'),
-      luck: upgLevel('fortune') * 4
+      luck: upgLevel('fortune') * 4,
+      time: upgLevel('hourglass') * 60
     };
   }
 
@@ -1050,11 +1056,11 @@
     s.maxHp = cls.hp + m.hp + p.bonus.maxHp;
     s.atkMul = (cls.atk / 100) * (1 + m.atk + p.bonus.atk + reli.atk);
     s.crit = clamp(cls.crit / 100 + m.crit + p.bonus.crit + reli.crit, 0, 0.95);
-    s.critDmg = cls.critDmg / 100 + p.bonus.critDmg + reli.critDmg;
+    s.critDmg = cls.critDmg / 100 + m.critDmg + p.bonus.critDmg + reli.critDmg;
     s.atkSpeed = 1 + m.atkSpeed + p.bonus.atkSpeed + reli.atkSpeed + clsAtkSpeed;
     s.spd = (cls.spd / 100) * (1 + m.spd + p.bonus.spd + reli.spd + clsSpd);
     s.pickup = 74 * (1 + m.pickup + p.bonus.pickup + reli.pickup);
-    s.armor = p.bonus.armor + reli.armor;
+    s.armor = m.armor + p.bonus.armor + reli.armor;
     s.regen = cls.regen + m.regen + p.bonus.regen + reli.regen;
     s.luck = cls.luck + m.luck + p.bonus.luck + reli.luck;
     s.damageReduce = cls.id === 'vanguard' ? 0.15 : 0;
@@ -4843,6 +4849,8 @@
 
   /* ---------------------------------------------------------------- 런 시작/종료 */
   function resetGame() {
+    G.duration = 600 + metaBonus().time;
+    G.bossPlan[2].t = G.duration;
     G.t = 0;
     G.kills = 0;
     G.gold = 0;
@@ -4915,7 +4923,7 @@
     applyProfileToUI();
     Audio.unlock();
     Audio.click();
-    banner(profile.name + ' 님 · 10분을 버텨라');
+    banner(profile.name + ' 님 · ' + fmtTime(G.duration) + ' 최종 보스전');
     resize();
     if (!progress.firstSeen) { progress.firstSeen = Date.now(); saveProgress(); }
     logEventSafe('run_start', (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + ' · ' + G.cls.name);
@@ -5852,7 +5860,7 @@
     var unitName = G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤';
     openModal('<div class="modal-head"><h2>일시정지</h2><p>' + escapeHtml(profile.name || '') +
       (profile.group ? ' · ' + escapeHtml(profile.group) : '') + ' · ' +
-      fmtTime(G.t) + (G.t >= G.duration ? ' · 무한 생존' : ' / 10:00') +
+      fmtTime(G.t) + (G.t >= G.duration ? ' · 무한 생존' : ' / ' + fmtTime(G.duration)) +
       ' · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
       stats + loadout + quizStatsHTML() +
       '<div class="modal-foot">' +
