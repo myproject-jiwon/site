@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 — 서바이버 RPG</title>
 <meta name="description" content="아르카나 게이트: 10분 보스전 이후에도 이어지는 무한 생존 액션 RPG. 4개의 클래스, 무기 각성, 유물 시너지, 엘리트와 보물상자, 그리고 최종 보스." />
-<link rel="stylesheet" href="styles.css?v=18" />
+<link rel="stylesheet" href="styles.css?v=19" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 </head>
 <body>
@@ -127,6 +127,64 @@
         </section>
       </div>
 
+      <div class="menu-extra">
+        <section class="panel ranking-panel" id="ranking-panel">
+          <div class="panel-head">
+            <h2>실시간 랭킹</h2>
+            <div class="ranking-tools">
+              <select id="ranking-class" class="pf-input mini" aria-label="랭킹 반 필터">
+                <option value="">전체 반</option>
+                <option value="6-1">6-1</option>
+                <option value="6-2">6-2</option>
+                <option value="6-3">6-3</option>
+                <option value="6-4">6-4</option>
+                <option value="6-5">6-5</option>
+                <option value="6-6">6-6</option>
+              </select>
+              <button class="mini-btn" id="btn-ranking-refresh" title="랭킹 새로고침" aria-label="랭킹 새로고침">↻</button>
+            </div>
+          </div>
+          <div class="ranking-tabs" id="ranking-tabs">
+            <button class="rtab sel" data-tab="score">점수</button>
+            <button class="rtab" data-tab="time">생존</button>
+            <button class="rtab" data-tab="kills">처치</button>
+            <button class="rtab" data-tab="accuracy">정답률</button>
+          </div>
+          <div class="ranking-list" id="ranking-list"><div class="empty-inline">랭킹을 불러오는 중…</div></div>
+          <p class="ranking-note" id="ranking-note">게임을 마치면 기록이 자동으로 올라갑니다.</p>
+        </section>
+
+        <section class="panel duel-panel" id="duel-panel">
+          <div class="panel-head">
+            <h2>1:1 대결</h2>
+            <span class="panel-note" id="duel-record">전적 없음</span>
+          </div>
+          <div class="duel-opts">
+            <label class="duel-opt"><span>매칭 범위</span>
+              <select id="duel-scope" class="pf-input mini">
+                <option value="all">전체 학급</option>
+                <option value="class">같은 반</option>
+              </select>
+            </label>
+            <label class="duel-opt"><span>제한 시간</span>
+              <select id="duel-duration" class="pf-input mini">
+                <option value="90">90초</option>
+                <option value="120">120초</option>
+                <option value="60">60초</option>
+              </select>
+            </label>
+          </div>
+          <button class="duel-btn primary" id="btn-duel-quick">⚡ 랜덤 빠른 매칭</button>
+          <div class="duel-code-row">
+            <input id="duel-code-input" class="pf-input" type="text" maxlength="8" placeholder="방 코드 (4~8자)" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <button class="duel-btn" id="btn-duel-join">친구 방 입장</button>
+            <button class="duel-btn" id="btn-duel-create">방 만들기</button>
+          </div>
+          <div class="duel-status hidden" id="duel-status"></div>
+          <p class="ranking-note">문제를 맞히면 상대에게 공격(방해 몬스터)이 들어가고, 오답은 -4 HP 패널티입니다. 두 사람에게 같은 문제·같은 시드가 주어집니다.</p>
+        </section>
+      </div>
+
       <footer class="menu-foot">
         <div class="records" id="records"></div>
         <button class="btn-primary" id="btn-start">
@@ -150,9 +208,42 @@
     <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
   </div>
 
+  <!-- ───────────────────────── 1:1 대결 화면 ───────────────────────── -->
+  <div id="duel-screen" class="duel-screen hidden" role="dialog" aria-modal="true" aria-label="1:1 대결">
+    <div class="duel-top">
+      <div class="duel-side me">
+        <div class="ds-name"><b id="duel-me-name">나</b><i id="duel-me-class"></i></div>
+        <div class="ds-hpbar"><div class="ds-hpfill" id="duel-me-hp"></div><span id="duel-me-hptext">100 / 100</span></div>
+        <div class="ds-stats"><span>점수 <b id="duel-me-score">0</b></span><span>정답 <b id="duel-me-correct">0</b></span></div>
+      </div>
+      <div class="duel-mid">
+        <div class="duel-timer" id="duel-timer">90</div>
+        <div class="duel-vs">VS</div>
+        <div class="duel-unit" id="duel-unit-label"></div>
+      </div>
+      <div class="duel-side opp">
+        <div class="ds-name"><b id="duel-opp-name">상대</b><i id="duel-opp-class"></i></div>
+        <div class="ds-hpbar"><div class="ds-hpfill opp" id="duel-opp-hp"></div><span id="duel-opp-hptext">100 / 100</span></div>
+        <div class="ds-stats"><span>점수 <b id="duel-opp-score">0</b></span><span>정답 <b id="duel-opp-correct">0</b></span></div>
+      </div>
+    </div>
+    <div class="duel-body">
+      <div class="duel-wait hidden" id="duel-wait"></div>
+      <div class="duel-play hidden" id="duel-play">
+        <div class="duel-progress" id="duel-progress">문제</div>
+        <div class="duel-q" id="duel-q"></div>
+        <div class="duel-choices" id="duel-choices"></div>
+        <div class="duel-disrupt hidden" id="duel-disrupt">👾 방해 몬스터! 잠시 입력이 막힙니다</div>
+        <div class="duel-feedback" id="duel-feedback"></div>
+      </div>
+      <div class="duel-result hidden" id="duel-result"></div>
+    </div>
+    <button class="duel-quit" id="btn-duel-quit" type="button">기권하고 나가기</button>
+  </div>
+
   <div id="errbox" class="errbox hidden"></div>
 </div>
-<script src="sync.js?v=18"></script>
-<script src="game.js?v=20"></script>
+<script src="sync.js?v=19"></script>
+<script src="game.js?v=21"></script>
 </body>
 </html>

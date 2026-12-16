@@ -27,6 +27,8 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 | 최근 활동 | 런 시작·종료와 오답 기록 |
 | 단원별 취약점 | 6개 단원 평균 첫 시도 정답률 막대 (낮은 단원부터) |
 | 학생별 정답률 | 이름 · 반 · 단원 · 푼 문제 · 첫 시도/전체 정답률 · 단원별 요약 · 최고 점수 · 마지막 접속 |
+| 실시간 랭킹 | `rankings` 테이블 기준 점수·생존 시간·처치 수·첫 시도 정답률 상위 10명 (반 필터·정렬 선택) |
+| 1:1 대결 순위 | `duel_records` 테이블 기준 승리 우선 대결 전적 순위 |
 
 반 코드·단원·이름으로 걸러 볼 수 있고, **CSV 저장**으로 현재 목록을 엑셀에서 열 수 있는 파일로 받습니다. 학생별 **강퇴**로 해당 브라우저를 게임에서 내보내고 차단할 수 있으며, **차단 해제** 후에는 학생이 게임 페이지를 새로고침해야 합니다. **진행 중 새로고침**은 최근 20초 안에 접속한 게임 중인 학생에게 요청을 보내며, 현재 판을 저장해 복구합니다. 선택 화면이 떠 있는 학생은 선택을 마친 뒤 새로고침됩니다. **데이터 초기화**는 서버와 이 브라우저의 기록을 모두 지웁니다.
 
@@ -46,13 +48,20 @@ HTML5 Canvas + 바닐라 JavaScript로 만든 단일 페이지 게임입니다. 
 ### 테이블
 
 ```sql
-players   id, name, class_code, class_name, unit, unit_name, level, survival_time,
-          gold, admin_revision, reload_revision, kicked, kills, score, questions_solved, first_try_correct, total_correct,
-          unit_stats(JSON), last_heartbeat, status, best_score, best_time,
-          best_level, best_kills, runs, first_seen
-quiz_logs player_id, name, class_code, unit, question, chosen_answer,
-          correct_answer, is_first_try, created_at
-events    name, class_code, player_id, event_type(run_start|run_end|reset), details, created_at
+players    id, name, class_code, class_name, unit, unit_name, level, survival_time,
+           gold, admin_revision, reload_revision, kicked, kills, score, questions_solved, first_try_correct, total_correct,
+           unit_stats(JSON), last_heartbeat, status, best_score, best_time,
+           best_level, best_kills, runs, first_seen
+quiz_logs  player_id, name, class_code, unit, question, chosen_answer,
+           correct_answer, is_first_try, created_at
+events     name, class_code, player_id, event_type(run_start|run_end|reset), details, created_at
+rankings   player_id, name, class_code, best_score, best_time, best_kills, best_level,
+           questions_solved, first_try_correct, updated_at
+duel_rooms code, mode(quick|code), status(waiting|playing|finished|closed), unit, seed, duration,
+           host_*(id,name,class,hp,max_hp,score,correct,wrong,attack,dmg,leave,last),
+           guest_*(같음), winner, started_at, finished_at, created_at, updated_at
+duel_records match_key, player_id, name, class_code, opponent_name, opponent_class, result(win|loss|draw),
+           my_score, opp_score, my_correct, my_total, opp_correct, opp_total, created_at
 ```
 
 테이블이 없으면 게임·관리실이 처음 열릴 때 `CREATE TABLE IF NOT EXISTS`로 만들고, 기존 테이블의 빠진 열은 `ALTER TABLE`로 덧붙입니다. 동기화 초기화 과정에서 강퇴 기기의 기록 쓰기를 막는 DB 트리거도 설치합니다.
@@ -114,7 +123,10 @@ events    name, class_code, player_id, event_type(run_start|run_end|reset), deta
 ## 게임 규칙
 
 - 무대는 **3120 × 3120** 크기의 던전이고, 카메라가 캐릭터를 부드럽게 따라갑니다.
-- 3분·6분에 중간 보스, 기본 10분(시간의 모래 구매 시 11분)에 최종 보스가 등장합니다. 최종 보스를 쓰러뜨린 뒤에도 무한 생존을 이어갈 수 있고, 런은 플레이어가 쓰러지거나 직접 포기할 때 끝납니다.
+- 3분에 1차 중간 보스, 5분 20초에 **수학 방어막 보스 「산술 수호자 아카이브」**, 7분 30초에 2차 중간 보스, 기본 10분(시간의 모래 구매 시 11분)에 최종 보스가 등장합니다. 수학 방어막 보스는 방어막을 두르고 피해를 78% 줄이며, 문제를 맞혀 방어막을 깨면 12초 동안 약화됩니다. 방어막은 다시 재생되고, 체력이 일정 비율 줄 때마다 다시 수학 문제가 열립니다.
+- **특수 웨이브**: 5웨이브마다 **피버 웨이브**(30초 동안 골드·경험치 2배), 8웨이브마다 **보스 러시**(스케일링 보스 또는 정예 무리)가 발생합니다.
+- **무한 생존(10분 이후)**: 최종 보스 격파 후에도 계속되며, 일정 시간마다 체력·공격력이 단계별로 커지는 **시간의 군주 크로노스**와 기존 보스 강화판이 등장합니다.
+- 최종 보스를 쓰러뜨린 뒤에도 무한 생존을 이어갈 수 있고, 런은 플레이어가 쓰러지거나 직접 포기할 때 끝납니다.
 - 적이 떨어뜨린 경험치 보석을 모아 레벨업하면 **일반 / 희귀 / 영웅 / 전설** 등급의 카드 3장이 제시됩니다.
 - 무기 5칸, 유물 5칸. 무기를 **Lv.5**까지 올리고 짝이 맞는 유물을 보유하면 **각성(진화)** 카드가 나타납니다.
 - **정예 몬스터**와 보스는 보물상자를 떨어뜨립니다. 상자는 룰렛으로 2~3개의 보상을 줍니다.
@@ -122,16 +134,33 @@ events    name, class_code, player_id, event_type(run_start|run_end|reset), deta
 - 런에서 얻은 **골드**는 죽어도 남습니다. 메인 화면의 **영구 강화** 상점에서 공격력·체력·치명타·방어력·치명타 피해 등을 영구히 올릴 수 있습니다. 마지막 **시간의 모래** 강화는 10,000 골드로 최종 보스 출현 시간을 1분 늦춥니다.
 - 진행 상황은 브라우저 `localStorage`에 저장됩니다.
 
-## 무기 9종
+## 무기 11종
 
-룬 대검 · 비전 미사일 · 연쇄 화살 · 독침 단검 · 회전 낫 · 성스러운 빛 · 번개 사슬 · 화염 장판 · 얼음 파편
+룬 대검 · 비전 미사일 · 연쇄 화살 · 독침 단검 · 회전 낫 · 성스러운 빛 · 번개 사슬 · 화염 장판 · 얼음 파편 · **관통 레이저** · **회전 방패**
+
+- **관통 레이저** `🔆` — 정면으로 뻗는 광선이 지나가는 모든 적을 꿰뚫습니다. Lv.5 + 유물 **굴절 렌즈**(치명타 피해 +14%)로 각성하면 **천상의 심판광**(3갈래 + 화상)이 됩니다.
+- **회전 방패** `🛡️` — 몸 주위를 도는 방패가 적을 밀치고 적의 탄막을 막아 냅니다. Lv.5 + 유물 **성벽의 파편**(방어력 +2.2)으로 각성하면 **절대 성역**(방패 증가·궤도 확장·탄막 반사)이 됩니다.
+
 각 무기는 Lv.5 + 전용 유물로 **각성 무기**로 진화합니다.
+
+## 실시간 랭킹
+
+메인 화면의 **실시간 랭킹** 패널에서 점수 · 생존 시간 · 처치 수 · 첫 시도 정답률 상위 10명을 반별로 필터해 볼 수 있습니다. 런이 끝나면 `rankings` 테이블에 최고 기록이 자동으로 올라가고, 선생님 관리실에서도 같은 랭킹과 1:1 대결 순위를 봅니다.
+
+## 1:1 대결
+
+메인 화면의 **1:1 대결** 패널에서 두 가지 방식으로 친구와 겨룰 수 있습니다. 별도 웹소켓 서버 없이 기존 Turso DB(`duel_rooms`)를 1.5초 간격으로 폴링합니다.
+
+- **랜덤 빠른 매칭** — 같은 단원·조건으로 기다리는 학생이 있으면 자동으로 연결하고, 없으면 대기실을 만듭니다. 매칭 범위는 전체 학급 또는 같은 반, 제한 시간은 60/90/120초 중 고릅니다.
+- **방 코드 친선전** — 방을 만들면 4~8자 코드가 표시되고, 친구가 코드를 입력해 입장합니다.
+
+규칙: 양쪽에 같은 시드의 같은 문제가 주어지고 HP 100에서 시작합니다. 정답을 맞히면 속도·연속 보너스가 붙은 공격(기본 11, 최대 24)이 상대에게 들어가며, 상대 화면에 **방해 몬스터**가 나타나 1.4초 동안 입력이 막히고 HP가 깎입니다. 오답은 -4 HP·-20점 패널티입니다. 상단 HUD에 상대의 이름·반·HP·점수·정답 수가 실시간으로 표시되고, 종료 시 승리/무승부/패배 결과와 점수·정답률 비교, 전적이 저장됩니다. 시간이 끝날 때까지 상대가 응답하지 않으면 기권·연결 끊김으로 처리됩니다.
 
 ## 파일
 
 ```
-index.html   화면 구조 (이름·반 코드 · 클래스 · 던전 선택 · HUD · 모달)
-admin.html   선생님 관리실 (실시간 접속 · 정답률 · CSV · 초기화)
+index.html   화면 구조 (이름·반 코드 · 클래스 · 던전 선택 · 랭킹 · 1:1 대결 · HUD · 모달)
+admin.html   선생님 관리실 (실시간 접속 · 정답률 · 랭킹 · 대결 순위 · CSV · 초기화)
 styles.css   다크 판타지 UI 스타일 (게임 + 관리실)
 game.js      게임 엔진 (렌더링 · 전투 · 성장 · 사운드 · 문제 생성 · 동기화)
 sync.js      Turso HTTP 동기화 클라이언트 (게임·관리실 공용)

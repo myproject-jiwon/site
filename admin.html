@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07070c" />
 <title>아르카나 게이트 · 선생님 관리실</title>
 <meta name="description" content="아르카나 게이트 학급 관리실 — 실시간 접속 현황과 6학년 2학기 단원별 정답률을 확인합니다." />
-<link rel="stylesheet" href="styles.css?v=18" />
+<link rel="stylesheet" href="styles.css?v=19" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0b14'/><path d='M32 8 L40 28 L60 32 L40 36 L32 56 L24 36 L4 32 L24 28 Z' fill='%23e8c268'/></svg>" />
 <style>
 body.admin.gate-active #adm { display:none; }
@@ -81,6 +81,32 @@ body.admin.gate-active #adm { display:none; }
     <div class="adm-units" id="adm-units"></div>
   </section>
 
+  <div class="adm-split">
+    <section class="adm-panel">
+      <div class="adm-head">
+        <h2>실시간 랭킹</h2>
+        <div class="adm-filters">
+          <select class="adm-select" id="rk-class" aria-label="랭킹 반 필터"></select>
+          <select class="adm-select" id="rk-sort" aria-label="랭킹 정렬">
+            <option value="score">점수순</option>
+            <option value="time">생존 시간순</option>
+            <option value="kills">처치 수순</option>
+            <option value="accuracy">첫 시도 정답률순</option>
+          </select>
+        </div>
+      </div>
+      <div class="adm-rank-list" id="adm-rankings"></div>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-head">
+        <h2>1:1 대결 순위</h2>
+        <span class="adm-note">승리 우선 · 전적 저장 기준</span>
+      </div>
+      <div class="adm-rank-list" id="adm-duels"></div>
+    </section>
+  </div>
+
   <section class="adm-panel">
     <div class="adm-head">
       <h2>학생별 정답률</h2>
@@ -116,7 +142,7 @@ body.admin.gate-active #adm { display:none; }
   </div>
 </div>
 
-<script src="sync.js?v=18"></script>
+<script src="sync.js?v=19"></script>
 <script>
 (function () {
   'use strict';
@@ -149,7 +175,12 @@ body.admin.gate-active #adm { display:none; }
     fName: '',
     timer: null,
     lastRender: 0,
-    optionKey: ''
+    optionKey: '',
+    rankings: [],
+    duelBoard: [],
+    rkClass: '',
+    rkSort: 'score',
+    rkOptionKey: ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -266,6 +297,7 @@ body.admin.gate-active #adm { display:none; }
       state.quizLogs = [];
       state.updatedAt = Date.now();
       render();
+      loadBoards();
       schedule();
       return;
     }
@@ -280,6 +312,7 @@ body.admin.gate-active #adm { display:none; }
       state.quizLogs = res.quizLogs || [];
       state.updatedAt = Date.now();
       render();
+      loadBoards();
       schedule();
     }, function (err) {
       state.busy = false;
@@ -303,6 +336,107 @@ body.admin.gate-active #adm { display:none; }
     }, ms);
   }
 
+  /* ------------------------------------------------------------ 랭킹 · 대결 */
+  function loadBoards() {
+    if (!S || !S.config().configured) {
+      state.rankings = S.localAll().map(function (p) {
+        return {
+          playerId: p.id, name: p.name, classCode: p.classCode,
+          bestScore: Number(p.bestScore) || 0, bestTime: Number(p.bestTime) || 0,
+          bestKills: Number(p.bestKills) || 0, bestLevel: Number(p.bestLevel) || 0,
+          questionsSolved: Number(p.questionsSolved) || 0, firstTryCorrect: Number(p.firstTryCorrect) || 0
+        };
+      });
+      state.duelBoard = [];
+      renderBoards();
+      return;
+    }
+    if (typeof S.fetchRankings === 'function') {
+      S.fetchRankings().then(function (list) {
+        state.rankings = list || [];
+        renderBoards();
+      }, function () { state.rankings = []; renderBoards(); });
+    }
+    if (typeof S.fetchDuelLeaderboard === 'function') {
+      S.fetchDuelLeaderboard().then(function (list) {
+        state.duelBoard = list || [];
+        renderBoards();
+      }, function () { state.duelBoard = []; renderBoards(); });
+    }
+  }
+
+  function rkAccuracy(r) {
+    if (!r.questionsSolved) return 0;
+    return Math.round((r.firstTryCorrect / r.questionsSolved) * 100);
+  }
+
+  function renderBoards() {
+    var box = $('adm-rankings');
+    if (!box) return;
+    var selC = $('rk-class');
+    if (selC) {
+      var classes = {};
+      for (var i = 0; i < state.rankings.length; i++) if (state.rankings[i].classCode) classes[state.rankings[i].classCode] = true;
+      var key = Object.keys(classes).sort().join('|');
+      if (key !== state.rkOptionKey) {
+        state.rkOptionKey = key;
+        var opts = '<option value="">전체 반</option>';
+        Object.keys(classes).sort().forEach(function (c) {
+          opts += '<option value="' + esc(c) + '">' + esc(c) + '</option>';
+        });
+        selC.innerHTML = opts;
+        selC.value = state.rkClass;
+      }
+    }
+    var rows = state.rankings.filter(function (r) {
+      if (state.rkClass && r.classCode !== state.rkClass) return false;
+      if (state.rkSort === 'accuracy') return (r.questionsSolved || 0) >= 3;
+      return true;
+    });
+    if (state.rkSort === 'time') rows.sort(function (a, b) { return b.bestTime - a.bestTime || b.bestScore - a.bestScore; });
+    else if (state.rkSort === 'kills') rows.sort(function (a, b) { return b.bestKills - a.bestKills || b.bestScore - a.bestScore; });
+    else if (state.rkSort === 'accuracy') rows.sort(function (a, b) { return rkAccuracy(b) - rkAccuracy(a) || b.questionsSolved - a.questionsSolved; });
+    else rows.sort(function (a, b) { return b.bestScore - a.bestScore || b.bestTime - a.bestTime; });
+    rows = rows.slice(0, 10);
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">아직 랭킹 기록이 없습니다.<br />학생이 게임을 마치면 최고 기록이 여기에 올라옵니다.</div>';
+    } else {
+      var html = '';
+      for (var j = 0; j < rows.length; j++) {
+        var r = rows[j];
+        var val = '', sub = '';
+        if (state.rkSort === 'time') { val = fmtTime(r.bestTime); sub = '점수 ' + Number(r.bestScore).toLocaleString(); }
+        else if (state.rkSort === 'kills') { val = Number(r.bestKills).toLocaleString() + ' 처치'; sub = '점수 ' + Number(r.bestScore).toLocaleString(); }
+        else if (state.rkSort === 'accuracy') { val = rkAccuracy(r) + '%'; sub = r.questionsSolved + '문제'; }
+        else { val = Number(r.bestScore).toLocaleString() + '점'; sub = fmtTime(r.bestTime) + ' 생존'; }
+        html += '<div class="rank-row">' +
+          '<span class="rr-no">' + (j + 1) + '</span>' +
+          '<span class="rr-name">' + esc(r.name || '이름 없음') +
+          (r.classCode ? ' <i>' + esc(r.classCode) + '</i>' : '') + '</span>' +
+          '<span class="rr-val">' + val + '<em>' + sub + '</em></span></div>';
+      }
+      box.innerHTML = html;
+    }
+
+    var dbox = $('adm-duels');
+    if (!dbox) return;
+    var drows = state.duelBoard.filter(function (d) { return !state.rkClass || d.classCode === state.rkClass; }).slice(0, 10);
+    if (!drows.length) {
+      dbox.innerHTML = '<div class="empty">아직 1:1 대결 전적이 없습니다.</div>';
+      return;
+    }
+    var dhtml = '';
+    for (var k = 0; k < drows.length; k++) {
+      var d = drows[k];
+      dhtml += '<div class="rank-row">' +
+        '<span class="rr-no">' + (k + 1) + '</span>' +
+        '<span class="rr-name">' + esc(d.name || '이름 없음') +
+        (d.classCode ? ' <i>' + esc(d.classCode) + '</i>' : '') + '</span>' +
+        '<span class="rr-val">' + d.wins + '승 ' + d.losses + '패<em>' + d.matches + '전 · 무 ' + d.draws + '</em></span></div>';
+    }
+    dbox.innerHTML = dhtml;
+  }
+
   /* ---------------------------------------------------------------- 렌더링 */
   function render() {
     state.lastRender = Date.now();
@@ -313,6 +447,7 @@ body.admin.gate-active #adm { display:none; }
     renderUnits();
     renderFilters();
     renderTable();
+    renderBoards();
   }
 
   function renderBadge() {
@@ -948,7 +1083,7 @@ body.admin.gate-active #adm { display:none; }
       '<p>학생 기록과 활동 로그를 모두 지웁니다. 되돌릴 수 없습니다.</p></div>' +
       '<p class="adm-hint">함께 지워지는 것</p>' +
       '<ul class="adm-reset-list">' +
-      '<li>서버의 <b>players</b> · <b>events</b> · <b>quiz_logs</b> 전체 행</li>' +
+      '<li>서버의 <b>players</b> · <b>events</b> · <b>quiz_logs</b> · <b>rankings</b> · <b>duel_rooms</b> · <b>duel_records</b> 전체 행</li>' +
       '<li>이 브라우저에 저장된 로컬 기록</li>' +
       '</ul>' +
       '<p class="adm-hint" style="margin-top:10px">학생 기기의 골드·영구 강화는 지워지지 않습니다. 새 학급을 시작할 때만 사용하세요.</p>' +
@@ -1029,6 +1164,11 @@ body.admin.gate-active #adm { display:none; }
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') closeModal();
     });
+
+    var rkc = $('rk-class');
+    if (rkc) rkc.addEventListener('change', function () { state.rkClass = this.value; renderBoards(); });
+    var rks = $('rk-sort');
+    if (rks) rks.addEventListener('change', function () { state.rkSort = this.value; renderBoards(); });
 
     $('f-class').addEventListener('change', function () { state.fClass = this.value; renderTable(); });
     $('f-unit').addEventListener('change', function () { state.fUnit = this.value; renderTable(); });

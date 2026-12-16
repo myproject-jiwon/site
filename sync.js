@@ -197,6 +197,30 @@
     'id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT, name TEXT, class_code TEXT, unit TEXT, ' +
     'question TEXT, chosen_answer TEXT, correct_answer TEXT, is_first_try INTEGER, created_at INTEGER)';
 
+  var RANKINGS_DDL =
+    'CREATE TABLE IF NOT EXISTS rankings (' +
+    'player_id TEXT PRIMARY KEY, name TEXT, class_code TEXT, ' +
+    'best_score INTEGER DEFAULT 0, best_time INTEGER DEFAULT 0, best_kills INTEGER DEFAULT 0, best_level INTEGER DEFAULT 0, ' +
+    'questions_solved INTEGER DEFAULT 0, first_try_correct INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0)';
+
+  var DUEL_ROOMS_DDL =
+    'CREATE TABLE IF NOT EXISTS duel_rooms (' +
+    'code TEXT PRIMARY KEY, mode TEXT, status TEXT, unit TEXT, seed INTEGER, duration INTEGER, ' +
+    'host_id TEXT, host_name TEXT, host_class TEXT, host_hp INTEGER, host_max_hp INTEGER, host_score INTEGER, ' +
+    'host_correct INTEGER, host_wrong INTEGER, host_attack INTEGER, host_dmg INTEGER, host_leave INTEGER, host_last INTEGER, ' +
+    'guest_id TEXT, guest_name TEXT, guest_class TEXT, guest_hp INTEGER, guest_max_hp INTEGER, guest_score INTEGER, ' +
+    'guest_correct INTEGER, guest_wrong INTEGER, guest_attack INTEGER, guest_dmg INTEGER, guest_leave INTEGER, guest_last INTEGER, ' +
+    'winner TEXT, started_at INTEGER, finished_at INTEGER, created_at INTEGER, updated_at INTEGER)';
+
+  var DUEL_RECORDS_DDL =
+    'CREATE TABLE IF NOT EXISTS duel_records (' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, match_key TEXT UNIQUE, player_id TEXT, name TEXT, class_code TEXT, ' +
+    'opponent_name TEXT, opponent_class TEXT, result TEXT, my_score INTEGER, opp_score INTEGER, ' +
+    'my_correct INTEGER, my_total INTEGER, opp_correct INTEGER, opp_total INTEGER, created_at INTEGER)';
+
+  /* Turso(SQLite) 서버 시계(ms). 기기 시계가 달라도 대결 시작/종료 시각이 맞도록 서버 시각을 씁니다. */
+  var SERVER_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+
   /* 기존에 만들어진 players 테이블이 있으면 빠진 열만 덧붙입니다. */
   var ADD_COLUMNS = [
     ['class_name', 'TEXT'], ['unit_name', 'TEXT'], ['kills', 'INTEGER DEFAULT 0'],
@@ -242,7 +266,10 @@
       { sql: EVENTS_DDL },
       { sql: QUIZ_DDL },
       { sql: 'PRAGMA table_info(players)' },
-      { sql: 'PRAGMA table_info(events)' }
+      { sql: 'PRAGMA table_info(events)' },
+      { sql: RANKINGS_DDL },
+      { sql: DUEL_ROOMS_DDL },
+      { sql: DUEL_RECORDS_DDL }
     ]).then(function (results) {
       var info = rowsOf(results[3]);
       var eventInfo = rowsOf(results[4]);
@@ -508,8 +535,400 @@
         { sql: 'DELETE FROM players' },
         { sql: 'DELETE FROM events' },
         { sql: 'DELETE FROM quiz_logs' },
-        { sql: 'DELETE FROM sqlite_sequence WHERE name IN (\'events\',\'quiz_logs\')' }
+        { sql: 'DELETE FROM rankings' },
+        { sql: 'DELETE FROM duel_records' },
+        { sql: 'DELETE FROM duel_rooms' },
+        { sql: 'DELETE FROM sqlite_sequence WHERE name IN (\'events\',\'quiz_logs\',\'duel_records\')' }
       ]);
+    });
+  }
+
+  /* ======================================================================
+     실시간 랭킹 (rankings)
+     ====================================================================== */
+  var RANKING_UPSERT_SQL =
+    'INSERT INTO rankings (player_id, name, class_code, best_score, best_time, best_kills, best_level, ' +
+    'questions_solved, first_try_correct, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ' +
+    'ON CONFLICT(player_id) DO UPDATE SET ' +
+    'name=excluded.name, class_code=excluded.class_code, ' +
+    'best_score=MAX(COALESCE(rankings.best_score,0), COALESCE(excluded.best_score,0)), ' +
+    'best_time=MAX(COALESCE(rankings.best_time,0), COALESCE(excluded.best_time,0)), ' +
+    'best_kills=MAX(COALESCE(rankings.best_kills,0), COALESCE(excluded.best_kills,0)), ' +
+    'best_level=MAX(COALESCE(rankings.best_level,0), COALESCE(excluded.best_level,0)), ' +
+    'questions_solved=COALESCE(excluded.questions_solved,0), ' +
+    'first_try_correct=COALESCE(excluded.first_try_correct,0), ' +
+    'updated_at=COALESCE(excluded.updated_at,0)';
+
+  function submitRanking(rec) {
+    rec = rec || {};
+    var args = [
+      rec.playerId || pid(), rec.name || '', rec.classCode || '',
+      Math.max(0, Math.round(Number(rec.bestScore) || 0)),
+      Math.max(0, Math.round(Number(rec.bestTime) || 0)),
+      Math.max(0, Math.round(Number(rec.bestKills) || 0)),
+      Math.max(0, Math.round(Number(rec.bestLevel) || 0)),
+      Math.max(0, Math.round(Number(rec.questionsSolved) || 0)),
+      Math.max(0, Math.round(Number(rec.firstTryCorrect) || 0)),
+      Date.now()
+    ];
+    return ensureSchema().then(function () {
+      return exec([{ sql: RANKING_UPSERT_SQL, args: args }]);
+    }).then(function () { return true; });
+  }
+
+  function normalizeRanking(row) {
+    return {
+      playerId: row.player_id || '',
+      name: row.name || '',
+      classCode: row.class_code || '',
+      bestScore: Number(row.best_score) || 0,
+      bestTime: Number(row.best_time) || 0,
+      bestKills: Number(row.best_kills) || 0,
+      bestLevel: Number(row.best_level) || 0,
+      questionsSolved: Number(row.questions_solved) || 0,
+      firstTryCorrect: Number(row.first_try_correct) || 0,
+      updatedAt: Number(row.updated_at) || 0
+    };
+  }
+
+  function fetchRankings(classCode) {
+    return ensureSchema().then(function () {
+      var sql = 'SELECT * FROM rankings';
+      var args = [];
+      if (classCode) { sql += ' WHERE class_code=?'; args.push(classCode); }
+      sql += ' ORDER BY best_score DESC, best_time DESC LIMIT 200';
+      return exec([{ sql: sql, args: args }]);
+    }).then(function (results) {
+      return rowsOf(results[0]).map(normalizeRanking);
+    });
+  }
+
+  /* ======================================================================
+     1:1 대결 (duel_rooms / duel_records)
+     ====================================================================== */
+  var DUEL_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function randomDuelCode(len) {
+    var s = '';
+    for (var i = 0; i < (len || 6); i++) s += DUEL_CODE_CHARS[Math.floor(Math.random() * DUEL_CODE_CHARS.length)];
+    return s;
+  }
+
+  function duelNorm(row) {
+    if (!row) return null;
+    return {
+      code: row.code || '',
+      mode: row.mode || 'quick',
+      status: row.status || 'waiting',
+      unit: row.unit || 'all',
+      seed: Number(row.seed) || 0,
+      duration: Number(row.duration) || 90,
+      host: {
+        id: row.host_id || '', name: row.host_name || '', classCode: row.host_class || '',
+        hp: Number(row.host_hp) || 0, maxHp: Number(row.host_max_hp) || 100,
+        score: Number(row.host_score) || 0, correct: Number(row.host_correct) || 0,
+        wrong: Number(row.host_wrong) || 0, attack: Number(row.host_attack) || 0,
+        dmg: Number(row.host_dmg) || 0,
+        leave: Number(row.host_leave) === 1, last: Number(row.host_last) || 0
+      },
+      guest: row.guest_id ? {
+        id: row.guest_id || '', name: row.guest_name || '', classCode: row.guest_class || '',
+        hp: Number(row.guest_hp) || 0, maxHp: Number(row.guest_max_hp) || 100,
+        score: Number(row.guest_score) || 0, correct: Number(row.guest_correct) || 0,
+        wrong: Number(row.guest_wrong) || 0, attack: Number(row.guest_attack) || 0,
+        dmg: Number(row.guest_dmg) || 0,
+        leave: Number(row.guest_leave) === 1, last: Number(row.guest_last) || 0
+      } : null,
+      winner: row.winner || '',
+      startedAt: Number(row.started_at) || 0,
+      finishedAt: Number(row.finished_at) || 0,
+      createdAt: Number(row.created_at) || 0,
+      updatedAt: Number(row.updated_at) || 0
+    };
+  }
+
+  function serverTimeOf(result) {
+    var rows = rowsOf(result);
+    return rows.length ? Number(rows[0].now) || 0 : Date.now();
+  }
+
+  function duelGet(code) {
+    return ensureSchema().then(function () {
+      return exec([
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      return { room: duelNorm(rowsOf(results[0])[0]), now: serverTimeOf(results[1]) };
+    });
+  }
+
+  function duelCreateCode(me, code, opts) {
+    opts = opts || {};
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (code.length < 4) return Promise.reject(new Error('방 코드는 4~8자로 입력하세요'));
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'INSERT OR IGNORE INTO duel_rooms (code, mode, status, unit, seed, duration, ' +
+            'host_id, host_name, host_class, host_hp, host_max_hp, host_score, host_correct, host_wrong, host_attack, host_leave, host_last, ' +
+            'created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,100,100,0,0,0,0,0,' + SERVER_MS + ',' + SERVER_MS + ',' + SERVER_MS + ')',
+          args: [code, 'code', 'waiting', opts.unit || 'all', Math.floor(Math.random() * 2147483646) + 1,
+            Math.max(30, Math.min(300, Math.round(opts.duration || 90))),
+            me.id || pid(), me.name || '', me.classCode || '']
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      var changed = Number((rowsOf(results[1])[0] || {}).changed) || 0;
+      var room = duelNorm(rowsOf(results[2])[0]);
+      return { ok: changed === 1, role: 'host', reason: changed === 1 ? '' : 'exists', room: room, now: serverTimeOf(results[3]) };
+    });
+  }
+
+  function duelJoinCode(me, code) {
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET guest_id=?, guest_name=?, guest_class=?, guest_hp=100, guest_max_hp=100, ' +
+            'guest_score=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
+            'status=\'playing\', started_at=' + SERVER_MS + '+3500, updated_at=' + SERVER_MS + ' ' +
+            'WHERE code=? AND status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>?',
+          args: [me.id || pid(), me.name || '', me.classCode || '', code, me.id || pid()]
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      var changed = Number((rowsOf(results[1])[0] || {}).changed) || 0;
+      var room = duelNorm(rowsOf(results[2])[0]);
+      var reason = '';
+      if (changed !== 1) {
+        if (!room) reason = 'notfound';
+        else if (room.host.id === (me.id || pid())) reason = 'self';
+        else if (room.status !== 'waiting' || room.guest) reason = 'full';
+        else reason = 'unavailable';
+      }
+      return { ok: changed === 1, role: 'guest', reason: reason, room: room, now: serverTimeOf(results[3]) };
+    });
+  }
+
+  function duelQuickMatch(me, opts) {
+    opts = opts || {};
+    var myId = me.id || pid();
+    var unit = opts.unit || 'all';
+    var duration = Math.max(30, Math.min(300, Math.round(opts.duration || 90)));
+    var classOnly = opts.scope === 'class' && !!me.classCode;
+
+    function createQuickRoom(tries) {
+      var code = 'Q' + randomDuelCode(5);
+      return exec([
+        {
+          sql: 'INSERT OR IGNORE INTO duel_rooms (code, mode, status, unit, seed, duration, ' +
+            'host_id, host_name, host_class, host_hp, host_max_hp, host_score, host_correct, host_wrong, host_attack, host_leave, host_last, ' +
+            'created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,100,100,0,0,0,0,0,' + SERVER_MS + ',' + SERVER_MS + ',' + SERVER_MS + ')',
+          args: [code, 'quick', 'waiting', unit, Math.floor(Math.random() * 2147483646) + 1, duration,
+            myId, me.name || '', me.classCode || '']
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]).then(function (results) {
+        var changed = Number((rowsOf(results[1])[0] || {}).changed) || 0;
+        if (changed !== 1 && (tries || 0) < 3) return createQuickRoom((tries || 0) + 1);
+        return { ok: true, role: 'host', room: duelNorm(rowsOf(results[2])[0]), now: serverTimeOf(results[3]) };
+      });
+    }
+
+    function tryClaim(codes, idx) {
+      if (idx >= codes.length) return Promise.resolve(null);
+      var code = codes[idx];
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET guest_id=?, guest_name=?, guest_class=?, guest_hp=100, guest_max_hp=100, ' +
+            'guest_score=0, guest_correct=0, guest_wrong=0, guest_attack=0, guest_leave=0, guest_last=' + SERVER_MS + ', ' +
+            'status=\'playing\', started_at=' + SERVER_MS + '+3500, updated_at=' + SERVER_MS + ' ' +
+            'WHERE code=? AND status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>?',
+          args: [myId, me.name || '', me.classCode || '', code, myId]
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]).then(function (results) {
+        var changed = Number((rowsOf(results[1])[0] || {}).changed) || 0;
+        if (changed === 1) {
+          return { ok: true, role: 'guest', room: duelNorm(rowsOf(results[2])[0]), now: serverTimeOf(results[3]) };
+        }
+        return tryClaim(codes, idx + 1);
+      });
+    }
+
+    function search(attempt) {
+      var where = 'status=\'waiting\' AND (guest_id IS NULL OR guest_id=\'\') AND host_id<>? AND ' +
+        'updated_at>=' + SERVER_MS + '-15000 AND mode=\'quick\' AND unit=?';
+      var args = [myId, unit];
+      if (classOnly) { where += ' AND host_class=?'; args.push(me.classCode); }
+      return exec([
+        { sql: 'SELECT code FROM duel_rooms WHERE ' + where + ' ORDER BY created_at ASC LIMIT 4', args: args }
+      ]).then(function (results) {
+        var codes = rowsOf(results[0]).map(function (r) { return r.code; });
+        return tryClaim(codes, 0).then(function (claimed) {
+          if (claimed) return claimed;
+          if (attempt < 1) return search(attempt + 1);
+          return createQuickRoom(0);
+        });
+      });
+    }
+
+    return ensureSchema().then(function () { return search(0); });
+  }
+
+  /* 대기 중인 방의 생존 신호(updated_at)를 갱신합니다. */
+  function duelTouch(code, role, meId) {
+    var col = role === 'host' ? 'host' : 'guest';
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET ' + col + '_last=' + SERVER_MS + ', updated_at=' + SERVER_MS + ' ' +
+            'WHERE code=? AND ' + col + '_id=? AND status IN (\'waiting\',\'playing\')',
+          args: [code, meId || pid()]
+        },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      return { room: duelNorm(rowsOf(results[1])[0]), now: serverTimeOf(results[2]) };
+    });
+  }
+
+  /* 내 상태(체력·점수·정답 수·누적 공격 횟수·나가기)를 올립니다. */
+  function duelUpdate(code, role, meId, st) {
+    st = st || {};
+    var col = role === 'host' ? 'host' : 'guest';
+    var extra = '';
+    if (typeof st.dmg !== 'undefined') {
+      extra = ', ' + col + '_dmg=' + Math.max(0, Math.round(Number(st.dmg) || 0));
+    }
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET ' + col + '_hp=?, ' + col + '_score=?, ' + col + '_correct=?, ' +
+            col + '_wrong=?, ' + col + '_attack=?, ' + col + '_leave=?, ' + col + '_last=' + SERVER_MS + extra + ', ' +
+            'updated_at=' + SERVER_MS + ' WHERE code=? AND ' + col + '_id=? AND status=\'playing\'',
+          args: [Math.max(0, Math.round(Number(st.hp) || 0)), Math.max(0, Math.round(Number(st.score) || 0)),
+            Math.max(0, Math.round(Number(st.correct) || 0)), Math.max(0, Math.round(Number(st.wrong) || 0)),
+            Math.max(0, Math.round(Number(st.attack) || 0)), st.leave ? 1 : 0, code, meId || pid()]
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      return {
+        changed: Number((rowsOf(results[1])[0] || {}).changed) || 0,
+        room: duelNorm(rowsOf(results[2])[0]), now: serverTimeOf(results[3])
+      };
+    });
+  }
+
+  function duelFinish(code, winnerId) {
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET status=\'finished\', winner=?, finished_at=' + SERVER_MS + ', updated_at=' + SERVER_MS + ' ' +
+            'WHERE code=? AND status=\'playing\'',
+          args: [winnerId || '', code]
+        },
+        { sql: 'SELECT changes() AS changed' },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      return {
+        changed: Number((rowsOf(results[1])[0] || {}).changed) || 0,
+        room: duelNorm(rowsOf(results[2])[0]), now: serverTimeOf(results[3])
+      };
+    });
+  }
+
+  function duelLeave(code, role, meId) {
+    var col = role === 'host' ? 'host' : 'guest';
+    return ensureSchema().then(function () {
+      return exec([
+        {
+          sql: 'UPDATE duel_rooms SET ' +
+            'status=CASE WHEN status=\'waiting\' THEN \'closed\' ELSE status END, ' +
+            col + '_leave=CASE WHEN status=\'playing\' THEN 1 ELSE ' + col + '_leave END, ' +
+            'updated_at=' + SERVER_MS + ' WHERE code=? AND ' + col + '_id=?',
+          args: [code, meId || pid()]
+        },
+        { sql: 'SELECT * FROM duel_rooms WHERE code=?', args: [code] },
+        { sql: 'SELECT ' + SERVER_MS + ' AS now' }
+      ]);
+    }).then(function (results) {
+      return { room: duelNorm(rowsOf(results[1])[0]), now: serverTimeOf(results[2]) };
+    });
+  }
+
+  function duelRecord(rec) {
+    rec = rec || {};
+    return ensureSchema().then(function () {
+      return exec([{
+        sql: 'INSERT OR IGNORE INTO duel_records (match_key, player_id, name, class_code, opponent_name, opponent_class, ' +
+          'result, my_score, opp_score, my_correct, my_total, opp_correct, opp_total, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        args: [
+          rec.matchKey || '', rec.playerId || pid(), rec.name || '', rec.classCode || '',
+          rec.opponentName || '', rec.opponentClass || '', rec.result || 'draw',
+          Math.round(Number(rec.myScore) || 0), Math.round(Number(rec.oppScore) || 0),
+          Math.round(Number(rec.myCorrect) || 0), Math.round(Number(rec.myTotal) || 0),
+          Math.round(Number(rec.oppCorrect) || 0), Math.round(Number(rec.oppTotal) || 0),
+          rec.createdAt || Date.now()
+        ]
+      }]);
+    }).then(function () { return true; });
+  }
+
+  function fetchDuelStats(playerId) {
+    return ensureSchema().then(function () {
+      return exec([{
+        sql: 'SELECT result, COUNT(*) AS n FROM duel_records WHERE player_id=? GROUP BY result',
+        args: [playerId || pid()]
+      }]);
+    }).then(function (results) {
+      var out = { wins: 0, losses: 0, draws: 0, matches: 0 };
+      var rows = rowsOf(results[0]);
+      for (var i = 0; i < rows.length; i++) {
+        var n = Number(rows[i].n) || 0;
+        out.matches += n;
+        if (rows[i].result === 'win') out.wins = n;
+        else if (rows[i].result === 'loss') out.losses = n;
+        else out.draws += n;
+      }
+      return out;
+    });
+  }
+
+  function fetchDuelLeaderboard(classCode) {
+    return ensureSchema().then(function () {
+      var where = classCode ? ' WHERE class_code=?' : '';
+      return exec([{
+        sql: 'SELECT player_id, MAX(name) AS name, MAX(class_code) AS class_code, COUNT(*) AS matches, ' +
+          'SUM(CASE WHEN result=\'win\' THEN 1 ELSE 0 END) AS wins, ' +
+          'SUM(CASE WHEN result=\'draw\' THEN 1 ELSE 0 END) AS draws ' +
+          'FROM duel_records' + where + ' GROUP BY player_id ORDER BY wins DESC, matches ASC LIMIT 20',
+        args: classCode ? [classCode] : []
+      }]);
+    }).then(function (results) {
+      return rowsOf(results[0]).map(function (r) {
+        return {
+          playerId: r.player_id || '', name: r.name || '', classCode: r.class_code || '',
+          matches: Number(r.matches) || 0, wins: Number(r.wins) || 0, draws: Number(r.draws) || 0,
+          losses: (Number(r.matches) || 0) - (Number(r.wins) || 0) - (Number(r.draws) || 0)
+        };
+      });
     });
   }
 
@@ -602,6 +1021,19 @@
     logEvent: logEvent,
     fetchAll: fetchAll,
     clearAll: clearAll,
+    submitRanking: submitRanking,
+    fetchRankings: fetchRankings,
+    duelGet: duelGet,
+    duelCreateCode: duelCreateCode,
+    duelJoinCode: duelJoinCode,
+    duelQuickMatch: duelQuickMatch,
+    duelTouch: duelTouch,
+    duelUpdate: duelUpdate,
+    duelFinish: duelFinish,
+    duelLeave: duelLeave,
+    duelRecord: duelRecord,
+    fetchDuelStats: fetchDuelStats,
+    fetchDuelLeaderboard: fetchDuelLeaderboard,
     localAll: localAll,
     localPut: localPut,
     localClear: localClear,

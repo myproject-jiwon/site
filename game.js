@@ -366,6 +366,8 @@
       if (profile.name) setTimeout(function () {
         pullAdminState();
         publish();
+        submitRankingSafe();
+        loadRankings();
       }, 900);
     }
   }
@@ -994,10 +996,44 @@
           crit: 0.06
         };
       }
+    },
+    laser: {
+      id: 'laser', name: '관통 레이저', icon: '🔆', color: '#ff6bd6',
+      desc: '정면으로 뻗는 광선이 지나가는 모든 적을 꿰뚫는다.',
+      evoName: '천상의 심판광', evoRelic: 'lens', evoDesc: '세 갈래 심판광이 퍼지고 맞은 적이 불타오릅니다.',
+      stats: function (lv, awk) {
+        return {
+          cd: (1.9 - 0.11 * (lv - 1)) * (awk ? 0.74 : 1),
+          dmg: (20 + 5.8 * (lv - 1)) * (awk ? 1.6 : 1),
+          range: 560 + 18 * (lv - 1),
+          width: 13 + 1.6 * (lv - 1),
+          count: awk ? 3 : 1,
+          burn: awk ? 1 : 0,
+          crit: 0.07
+        };
+      }
+    },
+    shield: {
+      id: 'shield', name: '회전 방패', icon: '🛡️', color: '#9fe8ff',
+      desc: '몸을 도는 방패가 적을 밀치고 적의 탄막을 막아 낸다.',
+      evoName: '절대 성역', evoRelic: 'bulwark', evoDesc: '방패 수와 궤도가 늘고, 막아낸 탄막을 되튀겨 낸다.',
+      stats: function (lv, awk) {
+        return {
+          cd: 0,
+          count: 2 + Math.floor(lv / 2) + (awk ? 2 : 0),
+          radius: (64 + 7 * (lv - 1)) * (awk ? 1.22 : 1),
+          dmg: (10 + 3.1 * (lv - 1)) * (awk ? 1.55 : 1),
+          spin: 2.5 + 0.14 * lv,
+          hitCd: 0.46,
+          knock: awk ? 150 : 95,
+          reflect: awk ? 1 : 0,
+          crit: 0.05
+        };
+      }
     }
   };
 
-  var WEAPON_IDS = ['greatsword', 'missile', 'arrow', 'dagger', 'scythe', 'aura', 'lightning', 'flame', 'frost'];
+  var WEAPON_IDS = ['greatsword', 'missile', 'arrow', 'dagger', 'scythe', 'aura', 'lightning', 'flame', 'frost', 'laser', 'shield'];
 
   var RELICS = {
     iron: { id: 'iron', name: '철벽의 문장', icon: '🛡️', stat: 'armor', per: 1.7, desc: '방어력 +1.7', evo: 'greatsword' },
@@ -1008,10 +1044,12 @@
     grail: { id: 'grail', name: '신성한 성배', icon: '🏆', stat: 'regen', per: 0.55, desc: '체력 재생 +0.55/s', evo: 'aura' },
     charm: { id: 'charm', name: '뇌전의 부적', icon: '🧿', stat: 'spd', per: 0.05, desc: '이동 속도 +5%', evo: 'lightning' },
     heart: { id: 'heart', name: '화염의 심장', icon: '🫀', stat: 'pickup', per: 0.18, desc: '획득 범위 +18%', evo: 'flame' },
-    crystal: { id: 'crystal', name: '서리 결정', icon: '💎', stat: 'luck', per: 6, desc: '행운 +6', evo: 'frost' }
+    crystal: { id: 'crystal', name: '서리 결정', icon: '💎', stat: 'luck', per: 6, desc: '행운 +6', evo: 'frost' },
+    lens: { id: 'lens', name: '굴절 렌즈', icon: '🔎', stat: 'critDmg', per: 0.14, desc: '치명타 피해 +14%', evo: 'laser' },
+    bulwark: { id: 'bulwark', name: '성벽의 파편', icon: '🧱', stat: 'armor', per: 2.2, desc: '방어력 +2.2', evo: 'shield' }
   };
 
-  var RELIC_IDS = ['iron', 'core', 'mark', 'pact', 'ring', 'grail', 'charm', 'heart', 'crystal'];
+  var RELIC_IDS = ['iron', 'core', 'mark', 'pact', 'ring', 'grail', 'charm', 'heart', 'crystal', 'lens', 'bulwark'];
 
   /* 적 정의 */
   var ENEMIES = {
@@ -1037,10 +1075,20 @@
       hp: 4200, dmg: 26, spd: 54, r: 32, xp: 110, color: '#9b7bff', shape: 'ghost',
       atkCd: 2.2, gold: 220
     },
+    arithguard: {
+      id: 'arithguard', name: '산술 수호자 아카이브', title: '수학 방어막 보스',
+      hp: 3400, dmg: 24, spd: 52, r: 38, xp: 150, color: '#62d0ff', shape: 'warden',
+      atkCd: 2.1, gold: 320
+    },
     shadowlord: {
       id: 'shadowlord', name: '그림자 군주 아르카노', title: '최종 보스',
       hp: 11000, dmg: 32, spd: 68, r: 44, xp: 220, color: '#ff5f8f', shape: 'knight',
       atkCd: 1.9, gold: 500
+    },
+    chronos: {
+      id: 'chronos', name: '시간의 군주 크로노스', title: '무한 생존 보스',
+      hp: 9000, dmg: 38, spd: 76, r: 46, xp: 320, color: '#7ff0d0', shape: 'warden',
+      atkCd: 1.6, gold: 700
     }
   };
 
@@ -1085,9 +1133,14 @@
     durationReached: false,
     bossPlan: [
       { t: 180, id: 'boneking' },
-      { t: 360, id: 'abyssmage' },
+      { t: 320, id: 'arithguard' },
+      { t: 450, id: 'abyssmage' },
       { t: 600, id: 'shadowlord' }
     ],
+    feverT: 0,
+    waveMode: '',
+    nextEndlessBoss: 0,
+    endlessBossCount: 0,
     enemies: [],
     projectiles: [],
     eprojectiles: [],
@@ -1379,7 +1432,7 @@
       G.bossKilled++;
       shake(12);
       Audio.bossDie();
-      banner(e.id === 'shadowlord' ? '최종 보스 처치!' : e.name + ' 처치!');
+      banner(e.id === 'shadowlord' ? '최종 보스 처치!' : (e.id === 'chronos' ? '무한 보스 처치! 시간의 파편 획득' : e.name + ' 처치!'));
       /* 보스 처치 보상 */
       for (var g = 0; g < 16; g++) {
         var ga = Math.random() * TAU, gd = rand(0, 90);
@@ -1412,6 +1465,39 @@
   }
 
   /* ---------------------------------------------------------------- 무기 동작 */
+  function segmentEnemies(x1, y1, x2, y2, width) {
+    var out = [], dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
+    for (var i = 0; i < G.enemies.length; i++) {
+      var e = G.enemies[i];
+      if (e.dead) continue;
+      var t = ((e.x - x1) * dx + (e.y - y1) * dy) / len2;
+      t = clamp(t, 0, 1);
+      var px = x1 + dx * t, py = y1 + dy * t;
+      var rr = e.r + (width || 8);
+      if (dist2(px, py, e.x, e.y) <= rr * rr) out.push(e);
+    }
+    return out;
+  }
+
+  function shieldOrbHit(x, y, r) {
+    var p = G.player;
+    if (!p) return null;
+    for (var i = 0; i < p.weapons.length; i++) {
+      var w = p.weapons[i];
+      if (w.id !== 'shield') continue;
+      var def = WEAPONS.shield;
+      var st = def.stats(w.lv, w.awk);
+      var need = (r || 6) + 15;
+      for (var b = 0; b < st.count; b++) {
+        var a = w.angle + (b * TAU) / st.count;
+        var sx = p.x + Math.cos(a) * st.radius;
+        var sy = p.y + Math.sin(a) * st.radius;
+        if (dist2(sx, sy, x, y) < need * need) return { color: def.color, reflect: !!st.reflect };
+      }
+    }
+    return null;
+  }
+
   function fireWeapon(w) {
     var p = G.player;
     var def = WEAPONS[w.id];
@@ -1547,6 +1633,37 @@
         Audio.shoot();
         break;
       }
+
+      case 'laser': {
+        var lt = nearestEnemy(p.x, p.y, st.range + 160);
+        var la = lt ? angTo(p.x, p.y, lt.x, lt.y) : Math.atan2(p.facing.y, p.facing.x);
+        var beamDmg = st.dmg * p.s.atkMul * (1 + w.dmgBonus);
+        for (i = 0; i < st.count; i++) {
+          var off = (i - (st.count - 1) / 2) * 0.28;
+          var ba = la + off;
+          var ex = clamp(p.x + Math.cos(ba) * st.range, -ARENA, ARENA);
+          var ey = clamp(p.y + Math.sin(ba) * st.range, -ARENA, ARENA);
+          addEffect({ type: 'laser', x: p.x, y: p.y, x2: ex, y2: ey, width: st.width, life: 0.22, maxLife: 0.22, color: def.color });
+          var hitL = segmentEnemies(p.x, p.y, ex, ey, st.width);
+          for (var li = 0; li < hitL.length; li++) {
+            var le = hitL[li];
+            var lcr = rollCrit(st.crit);
+            var ldmg = beamDmg * (i === 0 ? 1 : 0.7);
+            damageEnemy(le, ldmg * lcr.mult, lcr.crit, { color: def.color, knock: 20, fromX: p.x, fromY: p.y });
+            if (st.burn && !le.dead) {
+              le.poison = Math.max(le.poison || 0, beamDmg * 0.12);
+              le.poisonT = Math.max(le.poisonT || 0, 2.4);
+              G.hazards.push({
+                type: 'fire', x: le.x, y: le.y, r: 34, dmg: beamDmg * 0.18, tick: 0.45, tickT: 0,
+                life: 1.2, maxLife: 1.2, color: '#ff8ad8', cds: {}
+              });
+            }
+          }
+        }
+        Audio.shoot();
+        shake(w.awk ? 3 : 1.8);
+        break;
+      }
     }
   }
 
@@ -1556,6 +1673,33 @@
       var w = p.weapons[i];
       var def = WEAPONS[w.id];
       var st = def.stats(w.lv, w.awk);
+
+      if (w.id === 'shield') {
+        w.angle += st.spin * dt * (0.7 + p.s.atkSpeed * 0.3);
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          w.timer = 0.08;
+          for (var sb = 0; sb < st.count; sb++) {
+            var sa = w.angle + (sb * TAU) / st.count;
+            var sx = p.x + Math.cos(sa) * st.radius;
+            var sy = p.y + Math.sin(sa) * st.radius;
+            for (var sj = 0; sj < G.enemies.length; sj++) {
+              var se = G.enemies[sj];
+              if (se.dead) continue;
+              var sr = se.r + 16;
+              if (dist2(sx, sy, se.x, se.y) < sr * sr) {
+                if (!se.cds) se.cds = {};
+                if (se.cds['shield' + i] && se.cds['shield' + i] > 0) continue;
+                se.cds['shield' + i] = st.hitCd;
+                var scr = rollCrit(st.crit);
+                damageEnemy(se, st.dmg * p.s.atkMul * (1 + w.dmgBonus) * scr.mult, scr.crit,
+                  { color: def.color, knock: st.knock, fromX: p.x, fromY: p.y });
+              }
+            }
+          }
+        }
+        continue;
+      }
 
       if (w.id === 'scythe') {
         w.angle += st.spin * dt * (0.6 + p.s.atkSpeed * 0.4);
@@ -1712,6 +1856,21 @@
       pr.y += pr.vy * dt;
       if (pr.life <= 0) { G.eprojectiles.splice(i, 1); continue; }
       if (!p) continue;
+      var sh = shieldOrbHit(pr.x, pr.y, pr.r);
+      if (sh) {
+        addParticles(pr.x, pr.y, 8, sh.color, 140, 2.4);
+        if (sh.reflect) {
+          var re = nearestEnemy(pr.x, pr.y, 620);
+          var rang = re ? angTo(pr.x, pr.y, re.x, re.y) : Math.atan2(pr.vy, pr.vx) + Math.PI;
+          G.projectiles.push({
+            x: pr.x, y: pr.y, vx: Math.cos(rang) * 560, vy: Math.sin(rang) * 560,
+            r: 6, dmg: 30 * p.s.atkMul, pierce: 2, life: 1.4, kind: 'frost', color: sh.color,
+            critBonus: 0.05, hit: [], ang: rang
+          });
+        }
+        G.eprojectiles.splice(i, 1);
+        continue;
+      }
       var rr = p.r + pr.r;
       if (dist2(pr.x, pr.y, p.x, p.y) < rr * rr) {
         damagePlayer(pr.dmg);
@@ -1784,16 +1943,20 @@
     return e;
   }
 
-  function spawnBoss(id) {
+  function spawnBoss(id, opts) {
     var b = BOSSES[id];
+    opts = opts || {};
+    var scale = opts.scale || 1;
+    var hp = Math.round(b.hp * scale);
     var e = {
+      id: id,
       type: id,
-      name: b.name,
+      name: opts.rush ? b.name + ' (러시)' : b.name,
       x: G.player.x + (chance(0.5) ? 1 : -1) * 520,
       y: G.player.y + rand(-260, 260),
       r: b.r,
-      hp: b.hp, maxHp: b.hp,
-      dmg: b.dmg,
+      hp: hp, maxHp: hp,
+      dmg: b.dmg * (opts.dmgScale || 1),
       spd: b.spd,
       xp: b.xp,
       color: b.color,
@@ -1811,6 +1974,11 @@
       atkCd: b.atkCd,
       shield: true,
       quizDone: false,
+      nextQuizAt: 0.985,
+      shieldT: 0,
+      quizPending: false,
+      rush: !!opts.rush,
+      endless: !!opts.endless,
       phase: 0,
       wob: 0,
       pattern: 0,
@@ -1825,6 +1993,42 @@
     Audio.bossWarn();
     shake(6);
     return e;
+  }
+
+  function triggerBossRush() {
+    if (!G.player) return;
+    if (!G.boss || G.boss.dead) {
+      var pool = ['boneking', 'arithguard', 'abyssmage'];
+      var bid = pick(pool);
+      var scale = 0.7 + Math.max(0, (G.t - 150) / 420);
+      banner('⚔ 보스 러시! ' + BOSSES[bid].name + ' 습격');
+      toast('보스 러시 웨이브 — 시간이 지날수록 강해진 보스가 다시 몰려옵니다');
+      spawnBoss(bid, { rush: true, scale: scale, dmgScale: 1 + Math.max(0, (G.t - 150) / 900) });
+    } else {
+      banner('⚔ 보스 러시! 정예 무리 습격');
+      toast('보스가 살아 있는 동안 정예 무리가 몰려듭니다');
+      for (var i = 0; i < 3; i++) spawnElite();
+      spawnBatch(10 + Math.floor(G.t / 120));
+    }
+  }
+
+  function triggerWaveSpecial() {
+    if (G.wave % 5 === 0 && G.wave % 8 !== 0) {
+      G.feverT = 30;
+      G.waveMode = 'fever';
+      banner('🔥 피버 웨이브! 골드·경험치 2배 (30초)');
+      toast('피버 웨이브 — 30초 동안 골드와 경험치 2배');
+      Audio.levelup();
+      if (G.player) addEffect({ type: 'levelring', x: G.player.x, y: G.player.y, r: 180, life: 0.8, maxLife: 0.8, color: '#ffd166' });
+      return;
+    }
+    if (G.wave % 8 === 0) {
+      G.waveMode = 'bossrush';
+      triggerBossRush();
+      return;
+    }
+    G.waveMode = '';
+    banner('웨이브 ' + G.wave);
   }
 
   function updateEnemies(dt) {
@@ -1948,7 +2152,25 @@
     b.x = clamp(b.x, -ARENA + 30, ARENA - 30);
     b.y = clamp(b.y, -ARENA + 30, ARENA - 30);
 
-    if (b.shield && !b.quizDone && b.hp < b.maxHp * 0.999 && G.state === 'play') {
+    if (b.type === 'arithguard') {
+      if (b.shieldT > 0) {
+        b.shieldT -= dt;
+        if (b.shieldT <= 0 && b.hp > 0) {
+          b.shield = true;
+          b.quizDone = false;
+          b.nextQuizAt = Math.max(0.15, (b.hp / b.maxHp) - 0.18);
+          banner('수학 방어막 재생성!');
+          Audio.bossWarn();
+          addParticles(b.x, b.y, 18, b.color, 180, 3);
+        }
+      }
+      if (b.shield && !b.quizDone && !b.quizPending && b.hp < b.maxHp * (b.nextQuizAt || 0.985) && G.state === 'play') {
+        b.quizDone = true;
+        b.quizPending = true;
+        openQuizForBoss(b);
+        return;
+      }
+    } else if (b.shield && !b.quizDone && b.hp < b.maxHp * 0.999 && G.state === 'play') {
       b.quizDone = true;
       openQuizForBoss(b);
       return;
@@ -1985,6 +2207,37 @@
           for (var s = 0; s < 3; s++) {
             bossShootRing(b, 8, 165 + s * 30, b.dmg * 0.5, ang + s * 0.4);
           }
+          Audio.shoot();
+        }
+      } else if (b.type === 'arithguard') {
+        /* 수학 방어막 보스: 연산 구체를 흘리고, 순간이동하며 소환한다 */
+        if (b.pattern % 3 === 0) {
+          bossSummon(b, 'wraith', 2);
+          bossSummon(b, 'golem', 1);
+        } else if (b.pattern % 3 === 1) {
+          bossShootRing(b, 12, 190, b.dmg * 0.5, ang + b.pattern * 0.13);
+          bossShootRing(b, 12, 140, b.dmg * 0.4, ang + 0.26 + b.pattern * 0.13);
+          Audio.shoot();
+        } else {
+          var taa = Math.random() * TAU;
+          addParticles(b.x, b.y, 14, b.color, 180, 3);
+          b.x = clamp(p.x + Math.cos(taa) * 280, -ARENA + 60, ARENA - 60);
+          b.y = clamp(p.y + Math.sin(taa) * 280, -ARENA + 60, ARENA - 60);
+          addParticles(b.x, b.y, 14, b.color, 180, 3);
+          bossShootRing(b, 8, 230, b.dmg * 0.45, ang);
+        }
+      } else if (b.type === 'chronos') {
+        /* 무한 생존 보스: 빠른 돌진과 탄막 */
+        if (b.pattern % 4 === 0) {
+          b.dash = 0.3;
+          b.dashAng = ang;
+          shake(4);
+        } else if (b.pattern % 4 === 2) {
+          bossSummon(b, 'wraithlord', 2);
+          bossSummon(b, 'imp', 5);
+        } else {
+          bossShootRing(b, 18, 215, b.dmg * 0.5, ang + b.pattern * 0.17);
+          bossShootRing(b, 18, 145, b.dmg * 0.4, ang + b.pattern * 0.17 + 0.18);
           Audio.shoot();
         }
       } else {
@@ -2047,7 +2300,7 @@
     if (G.t >= G.nextWave) {
       G.nextWave += 30;
       G.wave++;
-      banner('웨이브 ' + G.wave);
+      triggerWaveSpecial();
       spawnBatch(6 + Math.floor(G.t / 90));
     }
 
@@ -2063,9 +2316,24 @@
 
     /* 보스 */
     while (G.nextBossIdx < G.bossPlan.length && G.t >= G.bossPlan[G.nextBossIdx].t) {
+      if (G.boss && !G.boss.dead) break;
       spawnBoss(G.bossPlan[G.nextBossIdx].id);
       G.nextBossIdx++;
       break;
+    }
+
+    /* 무한 생존(10분 이후) 스케일링 보스 */
+    if (G.t >= G.duration && G.nextEndlessBoss > 0 && G.t >= G.nextEndlessBoss) {
+      if (!G.boss || G.boss.dead) {
+        G.endlessBossCount++;
+        G.nextEndlessBoss = G.t + Math.max(70, 130 - G.endlessBossCount * 8);
+        var escale = 1 + G.endlessBossCount * 0.85 + Math.max(0, G.t - G.duration) / 60 * 0.25;
+        var eid = (G.endlessBossCount % 2 === 1) ? 'chronos' : pick(['shadowlord', 'abyssmage', 'arithguard']);
+        spawnBoss(eid, { scale: escale, dmgScale: 1 + G.endlessBossCount * 0.12, endless: true });
+        banner('♾ 무한 생존 보스 강화 ' + G.endlessBossCount + '단계!');
+      } else {
+        G.nextEndlessBoss = G.t + 8;
+      }
     }
   }
 
@@ -2134,7 +2402,7 @@
   /* ---------------------------------------------------------------- 픽업 */
   function gainXP(v) {
     var p = G.player;
-    G.xp += v * p.s.xpBonus;
+    G.xp += v * p.s.xpBonus * (G.feverT > 0 ? 2 : 1);
     while (G.xp >= G.xpNext) {
       G.xp -= G.xpNext;
       G.level++;
@@ -2196,8 +2464,9 @@
       var reach = u.type === 'chest' ? p.r + u.r : p.r + u.r + 4;
       if (d2 < reach) {
         if (u.type === 'gold') {
-          G.gold += u.val;
-          addText(p.x, p.y - 30, '+' + u.val + '◈', '#ffd166', 11, false);
+          var goldVal = Math.round(u.val * (G.feverT > 0 ? 2 : 1));
+          G.gold += goldVal;
+          addText(p.x, p.y - 30, '+' + goldVal + '◈', G.feverT > 0 ? '#ffe98a' : '#ffd166', 11, false);
           Audio.gold();
           G.pickups.splice(j, 1);
         } else if (u.type === 'heart') {
@@ -2523,6 +2792,17 @@
       ctx.arc(0, 0, r * 2.1, 0, TAU);
       ctx.fill();
     }
+    if (e.boss && e.shield) {
+      ctx.save();
+      ctx.strokeStyle = e.type === 'arithguard' ? 'rgba(98,208,255,0.9)' : 'rgba(255,209,102,0.5)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash(e.type === 'arithguard' ? [10, 6] : [4, 6]);
+      ctx.lineDashOffset = -t * 30;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 12 + Math.sin(t * 3) * 2, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     var body = e.flash > 0 ? '#ffffff' : e.color;
     ctx.fillStyle = body;
@@ -2602,6 +2882,32 @@
       ctx.fillStyle = '#ff5f8f';
       ctx.fillRect(-r * 0.42, -r * 0.24, r * 0.3, r * 0.14);
       ctx.fillRect(r * 0.12, -r * 0.24, r * 0.3, r * 0.14);
+    } else if (e.shape === 'warden') {
+      /* 육각 룬 몸체 — 산술 수호자 / 시간의 군주 */
+      ctx.beginPath();
+      for (var hi = 0; hi < 6; hi++) {
+        var ha = (hi / 6) * TAU - Math.PI / 2;
+        var hx = Math.cos(ha) * r, hy = Math.sin(ha) * r;
+        if (hi === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#0b0b14';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.44, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold ' + Math.round(r * 0.6) + 'px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(e.type === 'arithguard' ? '∑' : '∞', 0, 2);
+      ctx.beginPath();
+      ctx.arc(-r * 0.66, -r * 0.58, 2.6, 0, TAU);
+      ctx.arc(r * 0.66, -r * 0.58, 2.6, 0, TAU);
+      ctx.fill();
     } else {
       /* blob */
       var sq = 1 + Math.sin(t * 8 + e.wob) * 0.07;
@@ -2876,6 +3182,47 @@
 
     drawPlayer(t);
 
+    /* 회전 방패 궤도 */
+    var pws = (G.player && G.player.weapons) || [];
+    for (var swi = 0; swi < pws.length; swi++) {
+      if (pws[swi].id !== 'shield') continue;
+      var sw = pws[swi];
+      var sst = WEAPONS.shield.stats(sw.lv, sw.awk);
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = '#9fe8ff';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.arc(G.player.x, G.player.y, sst.radius, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+      for (var sb2 = 0; sb2 < sst.count; sb2++) {
+        var sa2 = sw.angle + (sb2 * TAU) / sst.count;
+        var ox = G.player.x + Math.cos(sa2) * sst.radius;
+        var oy = G.player.y + Math.sin(sa2) * sst.radius;
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.rotate(sa2 + Math.PI / 2);
+        ctx.shadowColor = '#9fe8ff';
+        ctx.shadowBlur = sw.awk ? 18 : 10;
+        ctx.fillStyle = sw.awk ? '#e8fbff' : '#9fe8ff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(11, -5);
+        ctx.lineTo(11, 7);
+        ctx.lineTo(0, 13);
+        ctx.lineTo(-11, 7);
+        ctx.lineTo(-11, -5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     /* 투사체 */
     for (var pi = 0; pi < G.projectiles.length; pi++) {
       var pr = G.projectiles[pi];
@@ -2994,6 +3341,34 @@
         ctx.beginPath();
         ctx.arc(ef.x, ef.y, ef.r * (1.4 - lifePct), 0, TAU);
         ctx.stroke();
+      } else if (ef.type === 'laser') {
+        var ldx = ef.x2 - ef.x, ldy = ef.y2 - ef.y, llen = Math.sqrt(ldx * ldx + ldy * ldy) || 1;
+        var lnx = -ldy / llen, lny = ldx / llen;
+        var lw = (ef.width || 12) * (0.4 + lifePct * 0.6);
+        ctx.globalAlpha = lifePct * 0.32;
+        ctx.fillStyle = ef.color;
+        ctx.beginPath();
+        ctx.moveTo(ef.x + lnx * lw, ef.y + lny * lw);
+        ctx.lineTo(ef.x2 + lnx * lw * 0.5, ef.y2 + lny * lw * 0.5);
+        ctx.lineTo(ef.x2 - lnx * lw * 0.5, ef.y2 - lny * lw * 0.5);
+        ctx.lineTo(ef.x - lnx * lw, ef.y - lny * lw);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = lifePct;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(2, lw * 0.45);
+        ctx.shadowColor = ef.color;
+        ctx.shadowBlur = 22;
+        ctx.beginPath();
+        ctx.moveTo(ef.x, ef.y);
+        ctx.lineTo(ef.x2, ef.y2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = ef.color;
+        ctx.globalAlpha = lifePct * 0.8;
+        ctx.beginPath();
+        ctx.arc(ef.x2, ef.y2, lw * 0.8, 0, TAU);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -4735,6 +5110,831 @@
 
     return { units: UNITS, make: make, unitById: unitById, signature: signature };
   })();
+  /* ======================================================================
+     실시간 랭킹 보드 (Turso rankings)
+     ====================================================================== */
+  var rankingTab = 'score';
+  var rankingClass = '';
+  var rankingCache = [];
+  var rankingUpdated = 0;
+  var rankingBusy = false;
+  var rankingFailed = false;
+  var duelStatsAt = 0;
+
+  function clockHM(ts) {
+    var d = new Date(ts);
+    var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function submitRankingSafe() {
+    if (deviceKicked || !SYNC || !SYNC.config().configured || !profile.name) return;
+    if (typeof SYNC.submitRanking !== 'function') return;
+    try {
+      SYNC.submitRanking({
+        playerId: SYNC.pid(), name: profile.name, classCode: profile.group,
+        bestScore: progress.bestScore, bestTime: progress.bestTime, bestKills: progress.bestKills,
+        bestLevel: progress.bestLevel, questionsSolved: progress.total, firstTryCorrect: progress.first
+      }).then(null, function () { });
+    } catch (err) { }
+  }
+
+  function localRankingRows() {
+    var local = (SYNC && SYNC.localAll) ? SYNC.localAll() : [];
+    return local.map(function (p) {
+      return {
+        playerId: p.id, name: p.name, classCode: p.classCode,
+        bestScore: Number(p.bestScore) || 0, bestTime: Number(p.bestTime) || 0,
+        bestKills: Number(p.bestKills) || 0, bestLevel: Number(p.bestLevel) || 0,
+        questionsSolved: Number(p.questionsSolved) || 0, firstTryCorrect: Number(p.firstTryCorrect) || 0,
+        updatedAt: Number(p.lastHeartbeat) || 0
+      };
+    });
+  }
+
+  function loadRankings() {
+    if (rankingBusy) return;
+    if (!SYNC || !SYNC.config().configured || typeof SYNC.fetchRankings !== 'function') {
+      rankingCache = localRankingRows();
+      rankingUpdated = Date.now();
+      rankingFailed = false;
+      renderRankings();
+      return;
+    }
+    rankingBusy = true;
+    SYNC.fetchRankings().then(function (list) {
+      rankingBusy = false;
+      rankingCache = list || [];
+      rankingUpdated = Date.now();
+      rankingFailed = false;
+      renderRankings();
+    }, function () {
+      rankingBusy = false;
+      rankingFailed = true;
+      rankingCache = localRankingRows();
+      renderRankings();
+    });
+  }
+
+  function rankingAccuracy(r) {
+    if (!r.questionsSolved) return 0;
+    return Math.round((r.firstTryCorrect / r.questionsSolved) * 100);
+  }
+
+  function renderRankings() {
+    var listEl = $('ranking-list');
+    if (!listEl) return;
+    var rows = rankingCache.slice();
+    if (rankingClass) rows = rows.filter(function (r) { return r.classCode === rankingClass; });
+    if (rankingTab === 'accuracy') {
+      rows = rows.filter(function (r) { return (r.questionsSolved || 0) >= 3; });
+      rows.sort(function (a, b) {
+        return rankingAccuracy(b) - rankingAccuracy(a) ||
+          b.questionsSolved - a.questionsSolved || b.bestScore - a.bestScore;
+      });
+    } else if (rankingTab === 'time') {
+      rows.sort(function (a, b) { return b.bestTime - a.bestTime || b.bestScore - a.bestScore; });
+    } else if (rankingTab === 'kills') {
+      rows.sort(function (a, b) { return b.bestKills - a.bestKills || b.bestScore - a.bestScore; });
+    } else {
+      rows.sort(function (a, b) { return b.bestScore - a.bestScore || b.bestTime - a.bestTime; });
+    }
+    rows = rows.slice(0, 10);
+    var myId = SYNC ? SYNC.pid() : '';
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="empty-inline">' +
+        (rankingTab === 'accuracy' && rankingCache.length ? '아직 정답률 기록(3문제 이상)이 없습니다.' : '아직 랭킹 기록이 없습니다. 첫 기록의 주인공이 되어 보세요!') + '</div>';
+    } else {
+      var html = '';
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var val = '', sub = '';
+        if (rankingTab === 'time') { val = fmtTime(r.bestTime); sub = '점수 ' + fmt(r.bestScore); }
+        else if (rankingTab === 'kills') { val = fmt(r.bestKills) + ' 처치'; sub = '점수 ' + fmt(r.bestScore); }
+        else if (rankingTab === 'accuracy') { val = rankingAccuracy(r) + '%'; sub = r.questionsSolved + '문제'; }
+        else { val = fmt(r.bestScore) + '점'; sub = fmtTime(r.bestTime) + ' 생존'; }
+        var medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : (i === 2 ? '🥉' : (i + 1)));
+        html += '<div class="rank-row' + (r.playerId === myId ? ' me' : '') + '">' +
+          '<span class="rr-no">' + medal + '</span>' +
+          '<span class="rr-name">' + escapeHtml(r.name || '이름 없음') +
+          (r.classCode ? ' <i>' + escapeHtml(r.classCode) + '</i>' : '') + '</span>' +
+          '<span class="rr-val">' + val + '<em>' + sub + '</em></span></div>';
+      }
+      listEl.innerHTML = html;
+    }
+    var note = $('ranking-note');
+    if (note) {
+      if (!SYNC || !SYNC.config().configured) note.textContent = '로컬 기록만 표시 중 · 서버 연결 시 전체 학급 랭킹이 표시됩니다.';
+      else if (rankingFailed) note.textContent = '랭킹 서버에 연결하지 못해 로컬 기록을 표시합니다.';
+      else note.textContent = '게임을 마치면 기록이 자동으로 올라갑니다' + (rankingUpdated ? ' · ' + clockHM(rankingUpdated) + ' 갱신' : '');
+    }
+  }
+
+  function refreshDuelStats(force) {
+    var el = $('duel-record');
+    if (!el) return;
+    var now = Date.now();
+    if (!force && now - duelStatsAt < 4000) return;
+    if (!SYNC || !SYNC.config().configured || typeof SYNC.fetchDuelStats !== 'function') {
+      el.textContent = '서버 연결 필요';
+      return;
+    }
+    duelStatsAt = now;
+    SYNC.fetchDuelStats(SYNC.pid()).then(function (s) {
+      el.textContent = s.matches ? (s.wins + '승 ' + s.losses + '패 ' + s.draws + '무') : '전적 없음';
+    }, function () { el.textContent = '전적 확인 실패'; });
+  }
+
+  /* ======================================================================
+     1:1 대결 — Turso duel_rooms 폴링 (별도 서버 없음)
+     ====================================================================== */
+  var DUEL_HP = 100;
+  var DUEL_BASE_DMG = 11;
+  var DUEL_DISRUPT_MS = 1400;
+  var duelServerOffset = 0;
+  var duelState = null;
+  var duelMatch = null;
+
+  function duelNow() { return Date.now() + duelServerOffset; }
+  function updateServerOffset(serverNow) {
+    if (serverNow && isFinite(serverNow)) duelServerOffset = Number(serverNow) - Date.now();
+  }
+
+  function duelReadyCheck() {
+    if (!SYNC || !SYNC.config().configured || typeof SYNC.duelQuickMatch !== 'function') {
+      showDuelStatus('⚠ 1:1 대결은 실시간 서버 연결이 필요합니다. 서버 설정을 확인해 주세요.', 'error');
+      return false;
+    }
+    if (deviceKicked) return false;
+    if (!profile.name) { requireName(); return false; }
+    if (!/^6-[1-6]$/.test(profile.group)) { requireGroup(); return false; }
+    if (G.state !== 'menu') { toast('메뉴 화면에서만 1:1 대결을 시작할 수 있습니다'); return false; }
+    return true;
+  }
+  function duelMe() { return { id: SYNC.pid(), name: profile.name, classCode: profile.group }; }
+
+  function showDuelStatus(html, cls) {
+    var el = $('duel-status');
+    if (!el) return;
+    el.className = 'duel-status' + (cls ? ' ' + cls : '');
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+  }
+  function hideDuelStatus() { var el = $('duel-status'); if (el) el.classList.add('hidden'); }
+  function setDuelMenuBusy(busy) {
+    var ids = ['btn-duel-quick', 'btn-duel-create', 'btn-duel-join'];
+    for (var i = 0; i < ids.length; i++) { var b = $(ids[i]); if (b) b.disabled = !!busy; }
+  }
+  function resetDuelMenuButtons() { setDuelMenuBusy(false); }
+
+  function genDuelCode() {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var s = '';
+    for (var i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  function duelWaitingStatusHtml() {
+    var m = duelMatch;
+    if (!m) return '';
+    if (m.mode === 'quick') {
+      return '<div class="ds-title">⚡ 상대를 찾는 중…</div>' +
+        '<div class="ds-sub">같은 단원·조건의 학생이 들어오면 자동으로 시작됩니다.</div>' +
+        '<button class="duel-btn small" id="btn-duel-cancel">매칭 취소</button>';
+    }
+    return '<div class="ds-title">🔑 친선전 방 코드</div><div class="duel-code-big">' + escapeHtml(m.code) + '</div>' +
+      '<div class="ds-sub">친구에게 이 코드를 알려 주세요. 친구가 입장하면 자동으로 시작됩니다.</div>' +
+      '<button class="duel-btn small" id="btn-duel-cancel">방 닫기</button>';
+  }
+
+  function startQuickMatch() {
+    if (!duelReadyCheck() || duelMatch || (duelState && duelState.active)) return;
+    var scope = $('duel-scope') ? $('duel-scope').value : 'all';
+    var duration = parseInt($('duel-duration') ? $('duel-duration').value : '90', 10) || 90;
+    setDuelMenuBusy(true);
+    showDuelStatus('<div class="ds-title">⚡ 빠른 매칭 중…</div><div class="ds-sub">잠시만 기다려 주세요.</div>', 'wait');
+    SYNC.duelQuickMatch(duelMe(), { unit: menuUnit || 'all', scope: scope, duration: duration }).then(function (res) {
+      if (!res || !res.room) throw new Error('방을 만들지 못했습니다');
+      if (res.role === 'guest' && res.room.guest && res.room.status === 'playing') {
+        onDuelMatched(res.room, 'guest', res.now);
+        return;
+      }
+      setDuelMenuBusy(false);
+      duelMatch = { code: res.room.code, role: 'host', mode: 'quick', room: res.room, now: res.now, timer: null };
+      updateServerOffset(res.now);
+      showDuelStatus(duelWaitingStatusHtml(), 'wait');
+      scheduleMatchPoll();
+    }, function (err) {
+      setDuelMenuBusy(false);
+      showDuelStatus('⚠ 매칭 실패 · ' + (err && err.message ? err.message : '서버 오류'), 'error');
+    });
+  }
+
+  function createCodeRoom() {
+    if (!duelReadyCheck() || duelMatch) return;
+    var inp = $('duel-code-input');
+    var code = inp && inp.value ? String(inp.value).toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    if (!code) code = genDuelCode();
+    if (code.length < 4) { showDuelStatus('⚠ 방 코드는 4~8자로 입력해 주세요.', 'error'); return; }
+    var duration = parseInt($('duel-duration') ? $('duel-duration').value : '90', 10) || 90;
+    setDuelMenuBusy(true);
+    showDuelStatus('<div class="ds-title">방을 만드는 중…</div>', 'wait');
+    SYNC.duelCreateCode(duelMe(), code, { unit: menuUnit || 'all', duration: duration }).then(function (res) {
+      setDuelMenuBusy(false);
+      if (!res || !res.ok) {
+        showDuelStatus('⚠ ' + (res && res.reason === 'exists' ? '이미 사용 중인 코드입니다. 다른 코드를 입력해 주세요.' : '방을 만들지 못했습니다.'), 'error');
+        return;
+      }
+      if (inp) inp.value = res.room.code;
+      duelMatch = { code: res.room.code, role: 'host', mode: 'code', room: res.room, now: res.now, timer: null };
+      updateServerOffset(res.now);
+      showDuelStatus(duelWaitingStatusHtml(), 'wait');
+      scheduleMatchPoll();
+    }, function (err) {
+      setDuelMenuBusy(false);
+      showDuelStatus('⚠ 방 만들기 실패 · ' + (err && err.message ? err.message : '서버 오류'), 'error');
+    });
+  }
+
+  function joinCodeRoom() {
+    if (!duelReadyCheck() || duelMatch) return;
+    var inp = $('duel-code-input');
+    var code = inp ? String(inp.value).toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    if (code.length < 4) {
+      showDuelStatus('⚠ 친구에게 받은 방 코드(4~8자)를 입력해 주세요.', 'error');
+      if (inp) inp.focus();
+      return;
+    }
+    setDuelMenuBusy(true);
+    SYNC.duelJoinCode(duelMe(), code).then(function (res) {
+      setDuelMenuBusy(false);
+      if (!res || !res.ok) {
+        var msg = res && res.reason === 'notfound' ? '그런 코드의 방이 없습니다.' :
+          (res && res.reason === 'full' ? '이미 시작했거나 자리가 찬 방입니다.' :
+            (res && res.reason === 'self' ? '내가 만든 방에는 입장할 수 없습니다.' : '입장하지 못했습니다.'));
+        showDuelStatus('⚠ ' + msg, 'error');
+        return;
+      }
+      onDuelMatched(res.room, 'guest', res.now);
+    }, function (err) {
+      setDuelMenuBusy(false);
+      showDuelStatus('⚠ 입장 실패 · ' + (err && err.message ? err.message : '서버 오류'), 'error');
+    });
+  }
+
+  function cancelMatch() {
+    var m = duelMatch;
+    if (!m) return;
+    duelMatch = null;
+    if (m.timer) clearTimeout(m.timer);
+    hideDuelStatus();
+    resetDuelMenuButtons();
+    if (SYNC && SYNC.config().configured) SYNC.duelLeave(m.code, m.role, SYNC.pid()).then(null, function () { });
+  }
+
+  function scheduleMatchPoll() {
+    var m = duelMatch;
+    if (!m) return;
+    m.timer = setTimeout(matchPollTick, 1200);
+  }
+
+  function matchPollTick() {
+    var m = duelMatch;
+    if (!m) return;
+    SYNC.duelTouch(m.code, m.role, SYNC.pid()).then(function (res) {
+      if (!duelMatch || duelMatch !== m) return;
+      updateServerOffset(res.now);
+      var room = res.room;
+      if (!room) {
+        duelMatch = null;
+        resetDuelMenuButtons();
+        showDuelStatus('⚠ 방이 사라졌습니다. 다시 시도해 주세요.', 'error');
+        return;
+      }
+      if (room.status === 'closed' || room.status === 'finished') {
+        duelMatch = null;
+        resetDuelMenuButtons();
+        showDuelStatus(room.status === 'closed' ? '매칭이 취소되었습니다.' : '이미 끝난 방입니다.', '');
+        return;
+      }
+      if (room.status === 'playing' && room.guest) {
+        duelMatch = null;
+        if (m.timer) clearTimeout(m.timer);
+        resetDuelMenuButtons();
+        hideDuelStatus();
+        onDuelMatched(room, m.role, res.now);
+        return;
+      }
+      scheduleMatchPoll();
+    }, function () {
+      if (!duelMatch || duelMatch !== m) return;
+      showDuelStatus(duelWaitingStatusHtml() + '<div class="ds-sub">연결이 불안정합니다… 다시 시도 중</div>', 'wait');
+      scheduleMatchPoll();
+    });
+  }
+
+  function onDuelMatched(room, role, now) {
+    updateServerOffset(now);
+    var me = role === 'host' ? room.host : room.guest;
+    var opp = role === 'host' ? room.guest : room.host;
+    if (!room || !me || !opp) {
+      resetDuelMenuButtons();
+      showDuelStatus('⚠ 상대 정보를 읽지 못했습니다.', 'error');
+      return;
+    }
+    resetDuelMenuButtons();
+    hideDuelStatus();
+    if (duelState && duelState.active) return;
+    duelState = {
+      active: true, code: room.code, role: role, unit: room.unit || 'all', seed: Number(room.seed) || 1,
+      duration: Math.max(20, Number(room.duration) || 90),
+      startedAt: Number(room.startedAt) || (duelNow() + 3500),
+      me: { id: me.id, name: me.name || profile.name, classCode: me.classCode || profile.group },
+      opp: { id: opp.id, name: opp.name || '상대', classCode: opp.classCode || '' },
+      hp: DUEL_HP, oppHp: DUEL_HP, score: 0, oppScore: 0, correct: 0, oppCorrect: 0, wrong: 0, oppWrong: 0,
+      dmgDealt: 0, oppDmgSeen: 0, oppLastSeen: opp.last || Number(now) || duelNow(),
+      streak: 0, qIndex: 0, prob: null, qStartAt: 0, locked: true, disruptUntil: 0,
+      phase: 'countdown', finished: false, finishing: false, recordSubmitted: false,
+      pollTimer: null, tickTimer: null, nextTimer: null, polling: false, sending: 0
+    };
+    var ds = duelState;
+    var scr = $('duel-screen');
+    scr.classList.remove('hidden', 'duel-hit');
+    $('duel-result').classList.add('hidden');
+    $('duel-play').classList.add('hidden');
+    var waitEl = $('duel-wait');
+    waitEl.classList.remove('hidden');
+    waitEl.innerHTML = '<div class="dw-title">상대와 매칭되었습니다!</div>' +
+      '<div class="dw-vs">' + escapeHtml(ds.me.name) + ' <b>VS</b> ' + escapeHtml(ds.opp.name) + '</div>' +
+      '<div class="dw-count" id="duel-count">3</div>' +
+      '<div class="dw-rule">⏱ ' + ds.duration + '초 · ❤ ' + DUEL_HP + ' HP · 정답은 공격, 오답은 -4 HP</div>';
+    renderDuelHud();
+    ds.pollTimer = setInterval(duelPoll, 1500);
+    ds.tickTimer = setInterval(duelTick, 100);
+    duelPoll();
+  }
+
+  function makeSeededProblem(unitId, hard, seed) {
+    var orig = Math.random;
+    var s = (seed >>> 0) || 1;
+    Math.random = function () {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    try {
+      return MATHBANK.make(unitId, hard, null);
+    } finally {
+      Math.random = orig;
+    }
+  }
+
+  function duelPoll() {
+    var ds = duelState;
+    if (!ds || ds.finished || ds.polling) return;
+    ds.polling = true;
+    SYNC.duelTouch(ds.code, ds.role, ds.me.id).then(function (res) {
+      ds.polling = false;
+      if (duelState !== ds || ds.finished) return;
+      if (!res || !res.room) {
+        finishDuel(ds.me.id, '상대가 방을 떠났습니다');
+        return;
+      }
+      duelApplyRoom(res.room, res.now);
+    }, function () { ds.polling = false; });
+  }
+
+  function duelApplyRoom(room, now) {
+    var ds = duelState;
+    if (!ds || !room) return;
+    updateServerOffset(now);
+    var oppSide = ds.role === 'host' ? room.guest : room.host;
+    if (!oppSide) return;
+    var oppDmg = oppSide.dmg || 0;
+    if (oppDmg > ds.oppDmgSeen) {
+      var dealt = oppDmg - ds.oppDmgSeen;
+      ds.oppDmgSeen = oppDmg;
+      if (!ds.finished && ds.phase === 'play') applyIncomingDuelAttack(dealt, oppSide.name);
+    }
+    ds.oppHp = Math.max(0, Number(oppSide.hp) || 0);
+    ds.oppScore = Number(oppSide.score) || 0;
+    ds.oppCorrect = Number(oppSide.correct) || 0;
+    ds.oppWrong = Number(oppSide.wrong) || 0;
+    if (oppSide.last) ds.oppLastSeen = oppSide.last;
+    renderDuelHud();
+    if (ds.finished) return;
+    if (room.status === 'finished') { finishDuelFromRoom(room); return; }
+    if (oppSide.leave) { finishDuel(ds.me.id, '상대가 나갔습니다'); return; }
+    if (ds.phase === 'play' && duelNow() >= ds.startedAt + ds.duration * 1000 && !ds.finishing) finishDuelByTime();
+  }
+
+  function applyIncomingDuelAttack(dealt, oppName) {
+    var ds = duelState;
+    if (!ds || ds.finished) return;
+    ds.hp = Math.max(0, ds.hp - dealt);
+    ds.streak = 0;
+    ds.disruptUntil = duelNow() + DUEL_DISRUPT_MS;
+    var el = $('duel-disrupt');
+    if (el) {
+      el.textContent = '👾 ' + (oppName || '상대') + '의 방해 몬스터! -' + dealt + ' HP · ' + (DUEL_DISRUPT_MS / 1000).toFixed(1) + '초 입력 봉인';
+      el.classList.remove('hidden');
+    }
+    var scr = $('duel-screen');
+    if (scr) {
+      scr.classList.remove('duel-hit');
+      void scr.offsetWidth;
+      scr.classList.add('duel-hit');
+    }
+    Audio.hurt();
+    renderDuelHud();
+    sendDuelUpdate();
+    if (ds.hp <= 0) finishDuel(ds.opp.id, '상대의 공격으로 쓰러졌습니다');
+  }
+
+  function sendDuelUpdate() {
+    var ds = duelState;
+    if (!ds || !SYNC || !SYNC.config().configured) return Promise.resolve(null);
+    ds.sending = (ds.sending || 0) + 1;
+    return SYNC.duelUpdate(ds.code, ds.role, ds.me.id, {
+      hp: ds.hp, score: ds.score, correct: ds.correct, wrong: ds.wrong,
+      attack: ds.correct, dmg: ds.dmgDealt || 0, leave: false
+    }).then(function (res) {
+      ds.sending = Math.max(0, (ds.sending || 1) - 1);
+      if (duelState === ds && res && res.room) {
+        updateServerOffset(res.now);
+        if (!ds.finished) duelApplyRoom(res.room, res.now);
+      }
+      return res;
+    }, function () {
+      ds.sending = Math.max(0, (ds.sending || 1) - 1);
+      return null;
+    });
+  }
+
+  function duelTick() {
+    var ds = duelState;
+    if (!ds || ds.finished) return;
+    var now = duelNow();
+    if (ds.phase === 'countdown') {
+      var left = Math.ceil((ds.startedAt - now) / 1000);
+      var cEl = $('duel-count');
+      if (left <= 0) {
+        startDuelPlay();
+      } else if (cEl) {
+        var txt = String(Math.min(9, left));
+        if (cEl.textContent !== txt) { cEl.textContent = txt; Audio.click(); }
+      }
+      return;
+    }
+    if (ds.phase !== 'play') return;
+    var msLeft = ds.startedAt + ds.duration * 1000 - now;
+    var sec = Math.max(0, Math.ceil(msLeft / 1000));
+    var tEl = $('duel-timer');
+    if (tEl) {
+      var sTxt = String(sec);
+      if (tEl.textContent !== sTxt) tEl.textContent = sTxt;
+      tEl.classList.toggle('danger', sec <= 10);
+    }
+    var disrupted = now < ds.disruptUntil;
+    var dEl = $('duel-disrupt');
+    if (dEl) dEl.classList.toggle('hidden', !disrupted);
+    if (ds.oppLastSeen && now - ds.oppLastSeen > 30000 && !ds.finishing) {
+      finishDuel(ds.me.id, '상대 연결이 끊겼습니다');
+      return;
+    }
+    if (msLeft <= 0 && !ds.finishing) finishDuelByTime();
+  }
+
+  function startDuelPlay() {
+    var ds = duelState;
+    if (!ds || ds.phase !== 'countdown') return;
+    ds.phase = 'play';
+    $('duel-wait').classList.add('hidden');
+    $('duel-play').classList.remove('hidden');
+    Audio.levelup();
+    loadDuelQuestion();
+    renderDuelHud();
+  }
+
+  function renderDuelHud() {
+    var ds = duelState;
+    if (!ds) return;
+    $('duel-me-name').textContent = ds.me.name || '나';
+    $('duel-me-class').textContent = ds.me.classCode || '';
+    $('duel-opp-name').textContent = ds.opp.name || '상대';
+    $('duel-opp-class').textContent = ds.opp.classCode || '';
+    $('duel-me-hp').style.width = (clamp(ds.hp / DUEL_HP, 0, 1) * 100) + '%';
+    $('duel-me-hptext').textContent = Math.max(0, Math.round(ds.hp)) + ' / ' + DUEL_HP;
+    $('duel-opp-hp').style.width = (clamp(ds.oppHp / DUEL_HP, 0, 1) * 100) + '%';
+    $('duel-opp-hptext').textContent = Math.max(0, Math.round(ds.oppHp)) + ' / ' + DUEL_HP;
+    $('duel-me-score').textContent = fmt(ds.score);
+    $('duel-opp-score').textContent = fmt(ds.oppScore);
+    $('duel-me-correct').textContent = ds.correct;
+    $('duel-opp-correct').textContent = ds.oppCorrect;
+    var unit = MATHBANK.unitById(ds.unit);
+    $('duel-unit-label').textContent = (!ds.unit || ds.unit === 'all' || !unit) ? '전체 단원 랜덤' : (unit.no + '. ' + unit.name);
+    if (ds.phase !== 'play') $('duel-timer').textContent = String(ds.duration);
+  }
+
+  function loadDuelQuestion() {
+    var ds = duelState;
+    if (!ds || ds.phase !== 'play') return;
+    ds.prob = makeSeededProblem(ds.unit, ds.qIndex % 3 === 2, (ds.seed + ds.qIndex * 7919) >>> 0);
+    ds.qStartAt = performance.now();
+    ds.locked = false;
+    renderDuelQuestion();
+  }
+
+  function renderDuelQuestion() {
+    var ds = duelState;
+    if (!ds || !ds.prob) return;
+    var prob = ds.prob;
+    var unit = MATHBANK.unitById(ds.unit);
+    var unitName = (!ds.unit || ds.unit === 'all' || !unit) ? '6학년 2학기 · 전체 단원 랜덤' : ('6학년 2학기 · ' + unit.no + '. ' + unit.name);
+    $('duel-progress').textContent = unitName + ' · ' + (ds.qIndex + 1) + '번째 문제';
+    $('duel-q').innerHTML = prob.q;
+    var html = '';
+    for (var i = 0; i < prob.choices.length; i++) {
+      html += '<button class="dq-choice" data-i="' + i + '"><span class="dq-num">' + (i + 1) + '</span><span class="dq-text">' + prob.choices[i] + '</span></button>';
+    }
+    $('duel-choices').innerHTML = html;
+    var btns = $('duel-choices').querySelectorAll('.dq-choice');
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].addEventListener('click', function () {
+        answerDuel(parseInt(this.getAttribute('data-i'), 10));
+      });
+    }
+    $('duel-feedback').innerHTML = '';
+  }
+
+  function answerDuel(idx) {
+    var ds = duelState;
+    if (!ds || ds.phase !== 'play' || ds.locked) return;
+    if (duelNow() < ds.disruptUntil) { Audio.deny(); return; }
+    var prob = ds.prob;
+    if (!prob) return;
+    var btns = $('duel-choices').querySelectorAll('.dq-choice');
+    var fb = $('duel-feedback');
+    var ok = idx === prob.answer;
+    var i;
+    if (ok) {
+      ds.locked = true;
+      for (i = 0; i < btns.length; i++) {
+        btns[i].disabled = true;
+        if (i === prob.answer) btns[i].classList.add('correct');
+      }
+      var elapsed = (performance.now() - ds.qStartAt) / 1000;
+      var speedBonus = Math.max(0, Math.min(8, Math.round((4 - Math.min(4, elapsed)) * 2)));
+      ds.streak = (ds.streak || 0) + 1;
+      var streakBonus = Math.min(6, (ds.streak - 1) * 2);
+      var dmg = Math.min(24, DUEL_BASE_DMG + speedBonus + streakBonus);
+      ds.correct++;
+      ds.score += 100 + speedBonus + streakBonus;
+      ds.dmgDealt = (ds.dmgDealt || 0) + dmg;
+      ds.qIndex++;
+      fb.innerHTML = '<span class="ok">정답!</span> 상대에게 <b>' + dmg + '</b> 피해와 👾 방해 몬스터를 보냈습니다' +
+        (streakBonus > 0 ? ' <em>연속 보너스 +' + streakBonus + '</em>' : '');
+      Audio.crit();
+      sendDuelUpdate();
+      renderDuelHud();
+      ds.nextTimer = setTimeout(function () {
+        if (duelState !== ds || ds.phase !== 'play') return;
+        loadDuelQuestion();
+      }, 420);
+    } else {
+      ds.streak = 0;
+      ds.wrong++;
+      ds.score = Math.max(0, ds.score - 20);
+      ds.hp = Math.max(0, ds.hp - 4);
+      ds.locked = true;
+      for (i = 0; i < btns.length; i++) {
+        btns[i].disabled = true;
+        if (i === prob.answer) btns[i].classList.add('correct');
+      }
+      if (btns[idx]) btns[idx].classList.add('wrong');
+      Audio.deny();
+      fb.innerHTML = '<span class="no">오답!</span> 패널티 -4 HP · 정답은 ' + prob.choices[prob.answer] + ' <small>' + prob.sol + '</small>';
+      sendDuelUpdate();
+      renderDuelHud();
+      if (ds.hp <= 0) { finishDuel(ds.opp.id, '오답 패널티로 쓰러졌습니다'); return; }
+      ds.nextTimer = setTimeout(function () {
+        if (duelState !== ds || ds.phase !== 'play') return;
+        loadDuelQuestion();
+      }, 1100);
+    }
+  }
+
+  function finishDuelByTime() {
+    var ds = duelState;
+    if (!ds || ds.finished || ds.finishing) return;
+    ds.finishing = true;
+    ds.locked = true;
+    var finalUpdate = (SYNC && SYNC.config().configured)
+      ? SYNC.duelUpdate(ds.code, ds.role, ds.me.id, {
+        hp: ds.hp, score: ds.score, correct: ds.correct, wrong: ds.wrong,
+        attack: ds.correct, dmg: ds.dmgDealt || 0, leave: false
+      })
+      : Promise.resolve(null);
+    finalUpdate.then(function (upd) {
+      if (duelState !== ds || ds.finished) return;
+      var room = upd && upd.room ? upd.room : null;
+      var winnerId = '';
+      if (room && room.host && room.guest) {
+        var h = room.host, g = room.guest;
+        if (h.hp !== g.hp) winnerId = h.hp > g.hp ? h.id : g.id;
+        else if (h.score !== g.score) winnerId = h.score > g.score ? h.id : g.id;
+        else if (h.correct !== g.correct) winnerId = h.correct > g.correct ? h.id : g.id;
+        else winnerId = '';
+      }
+      ds.finishing = false;
+      finishDuel(winnerId, '시간 종료');
+    }, function () {
+      if (duelState === ds && !ds.finished) { ds.finishing = false; finishDuel('', '시간 종료'); }
+    });
+  }
+
+  function finishDuelFromRoom(room) {
+    var ds = duelState;
+    if (!ds || ds.finished) return;
+    ds.finished = true;
+    ds.finishing = true;
+    ds.phase = 'finished';
+    ds.locked = true;
+    if (ds.pollTimer) clearInterval(ds.pollTimer);
+    if (ds.tickTimer) clearInterval(ds.tickTimer);
+    if (ds.nextTimer) clearTimeout(ds.nextTimer);
+    showDuelResult(room, room.winner || '', '');
+  }
+
+  function finishDuel(winnerId, reason) {
+    var ds = duelState;
+    if (!ds || ds.finished) return;
+    ds.finished = true;
+    ds.finishing = true;
+    ds.phase = 'finished';
+    ds.locked = true;
+    if (ds.pollTimer) clearInterval(ds.pollTimer);
+    if (ds.tickTimer) clearInterval(ds.tickTimer);
+    if (ds.nextTimer) clearTimeout(ds.nextTimer);
+    var finalUpdate = (SYNC && SYNC.config().configured)
+      ? SYNC.duelUpdate(ds.code, ds.role, ds.me.id, {
+        hp: ds.hp, score: ds.score, correct: ds.correct, wrong: ds.wrong,
+        attack: ds.correct, dmg: ds.dmgDealt || 0, leave: false
+      })
+      : Promise.resolve(null);
+    var chain = finalUpdate.then(function () {
+      return SYNC.duelFinish(ds.code, winnerId || '');
+    }, function () {
+      return SYNC.duelFinish(ds.code, winnerId || '');
+    });
+    chain.then(function (res) {
+      var room = res && res.room ? res.room : null;
+      if (res) updateServerOffset(res.now);
+      if (duelState !== ds) return;
+      showDuelResult(room, room && room.status === 'finished' ? (room.winner || '') : (winnerId || ''), reason);
+    }, function () {
+      if (duelState === ds) showDuelResult(null, winnerId || '', reason);
+    });
+  }
+
+  function showDuelResult(room, winnerId, reason) {
+    var ds = duelState;
+    if (!ds) return;
+    var opp = (room && (ds.role === 'host' ? room.guest : room.host)) || null;
+    var oppHp = opp ? Number(opp.hp) || 0 : ds.oppHp;
+    var oppScore = opp ? Number(opp.score) || 0 : ds.oppScore;
+    var oppCorrect = opp ? Number(opp.correct) || 0 : ds.oppCorrect;
+    var oppWrong = opp ? Number(opp.wrong) || 0 : (ds.oppWrong || 0);
+    var result = winnerId === ds.me.id ? 'win' : (winnerId ? 'loss' : 'draw');
+    var title = result === 'win' ? '승리!' : (result === 'loss' ? '패배' : '무승부');
+    var cls = result === 'win' ? 'win' : (result === 'loss' ? 'lose' : 'draw');
+    var myTotal = ds.correct + ds.wrong;
+    var myAcc = myTotal ? Math.round((ds.correct / myTotal) * 100) : 0;
+    var oppTotal = oppCorrect + oppWrong;
+    var oppAcc = oppTotal ? Math.round((oppCorrect / oppTotal) * 100) : 0;
+    var html = '<div class="duel-result-title ' + cls + '">' + title + '</div>' +
+      '<div class="duel-result-sub">' + escapeHtml(ds.opp.name || '상대') + (ds.opp.classCode ? ' · ' + escapeHtml(ds.opp.classCode) : '') +
+      (reason ? ' · ' + escapeHtml(reason) : '') + '</div>' +
+      '<div class="duel-compare">' +
+        '<div class="dc-head"><span></span><b>나</b><b>' + escapeHtml(ds.opp.name || '상대') + '</b></div>' +
+        '<div class="dc-row"><span>남은 HP</span><b>' + Math.max(0, Math.round(ds.hp)) + '</b><b>' + Math.max(0, Math.round(oppHp)) + '</b></div>' +
+        '<div class="dc-row"><span>점수</span><b>' + fmt(ds.score) + '</b><b>' + fmt(oppScore) + '</b></div>' +
+        '<div class="dc-row"><span>정답 수</span><b>' + ds.correct + '</b><b>' + oppCorrect + '</b></div>' +
+        '<div class="dc-row"><span>정답률</span><b>' + myAcc + '%</b><b>' + oppAcc + '%</b></div>' +
+      '</div>' +
+      '<div class="duel-result-foot">' +
+        '<button class="btn primary" id="btn-duel-again">다시 대결</button>' +
+        '<button class="btn" id="btn-duel-menu">메뉴로</button>' +
+      '</div>';
+    $('duel-play').classList.add('hidden');
+    $('duel-wait').classList.add('hidden');
+    var resEl = $('duel-result');
+    resEl.innerHTML = html;
+    resEl.classList.remove('hidden');
+    renderDuelHud();
+    if (result === 'loss') Audio.deny(); else Audio.levelup();
+    if (!ds.recordSubmitted && SYNC && SYNC.config().configured) {
+      ds.recordSubmitted = true;
+      try {
+        SYNC.duelRecord({
+          matchKey: ds.code + ':' + ds.startedAt + ':' + ds.me.id,
+          playerId: ds.me.id, name: ds.me.name, classCode: ds.me.classCode,
+          opponentName: ds.opp.name, opponentClass: ds.opp.classCode,
+          result: result, myScore: ds.score, oppScore: oppScore,
+          myCorrect: ds.correct, myTotal: myTotal, oppCorrect: oppCorrect, oppTotal: oppTotal,
+          createdAt: Date.now()
+        }).then(function () { refreshDuelStats(true); }, function () { });
+      } catch (err) { }
+    }
+    $('btn-duel-again').addEventListener('click', function () {
+      closeDuelScreen();
+      startQuickMatch();
+    });
+    $('btn-duel-menu').addEventListener('click', function () {
+      closeDuelScreen();
+    });
+  }
+
+  function quitDuel() {
+    var ds = duelState;
+    if (!ds || ds.finished) { closeDuelScreen(); return; }
+    var oppId = ds.opp.id;
+    ds.finished = true;
+    ds.finishing = true;
+    ds.phase = 'finished';
+    if (ds.pollTimer) clearInterval(ds.pollTimer);
+    if (ds.tickTimer) clearInterval(ds.tickTimer);
+    if (ds.nextTimer) clearTimeout(ds.nextTimer);
+    if (SYNC && SYNC.config().configured) {
+      SYNC.duelLeave(ds.code, ds.role, ds.me.id).then(function () {
+        return SYNC.duelFinish(ds.code, oppId);
+      }).then(function (res) {
+        if (duelState === ds) showDuelResult(res && res.room ? res.room : null, oppId, '기권');
+      }, function () {
+        if (duelState === ds) showDuelResult(null, oppId, '기권');
+      });
+    } else {
+      showDuelResult(null, oppId, '기권');
+    }
+  }
+
+  function closeDuelScreen() {
+    var ds = duelState;
+    if (ds) {
+      if (ds.pollTimer) clearInterval(ds.pollTimer);
+      if (ds.tickTimer) clearInterval(ds.tickTimer);
+      if (ds.nextTimer) clearTimeout(ds.nextTimer);
+    }
+    duelState = null;
+    var scr = $('duel-screen');
+    if (scr) scr.classList.add('hidden');
+    var ids = ['duel-wait', 'duel-play', 'duel-result', 'duel-disrupt'];
+    for (var i = 0; i < ids.length; i++) { var el = $(ids[i]); if (el) el.classList.add('hidden'); }
+    renderMenu();
+    refreshDuelStats(true);
+    loadRankings();
+  }
+
+  function bindDuelAndRanking() {
+    var qBtn = $('btn-duel-quick');
+    if (qBtn) qBtn.addEventListener('click', startQuickMatch);
+    var cBtn = $('btn-duel-create');
+    if (cBtn) cBtn.addEventListener('click', createCodeRoom);
+    var jBtn = $('btn-duel-join');
+    if (jBtn) jBtn.addEventListener('click', joinCodeRoom);
+    var codeInp = $('duel-code-input');
+    if (codeInp) {
+      codeInp.addEventListener('input', function () {
+        this.value = String(this.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      });
+      codeInp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') joinCodeRoom();
+      });
+    }
+    var statusEl = $('duel-status');
+    if (statusEl) statusEl.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.id === 'btn-duel-cancel') cancelMatch();
+    });
+    var quitBtn = $('btn-duel-quit');
+    if (quitBtn) quitBtn.addEventListener('click', function () {
+      if (typeof window.confirm === 'function' && !window.confirm('대결에서 기권하고 나갈까요? (패배로 기록됩니다)')) return;
+      quitDuel();
+    });
+    var tabs = $('ranking-tabs');
+    if (tabs) tabs.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.rtab') : null;
+      if (!btn) return;
+      rankingTab = btn.getAttribute('data-tab') || 'score';
+      var all = tabs.querySelectorAll('.rtab');
+      for (var i = 0; i < all.length; i++) all[i].classList.toggle('sel', all[i] === btn);
+      Audio.click();
+      renderRankings();
+    });
+    var rc = $('ranking-class');
+    if (rc) rc.addEventListener('change', function () { rankingClass = this.value || ''; renderRankings(); });
+    var rr = $('btn-ranking-refresh');
+    if (rr) rr.addEventListener('click', function () { loadRankings(); Audio.click(); });
+  }
+
   /* ---------------------------------------------------------------- UI 헬퍼 */
   var bannerT = 0, toastT = 0;
 
@@ -4839,6 +6039,8 @@
     renderShop();
     renderUnits();
     renderRecords();
+    renderRankings();
+    refreshDuelStats();
 
     $('btn-mute').textContent = Audio.isOn() ? '🔊' : '🔇';
     $('btn-mute-menu').textContent = Audio.isOn() ? '🔊' : '🔇';
@@ -4937,7 +6139,13 @@
   /* ---------------------------------------------------------------- 런 시작/종료 */
   function resetGame() {
     G.duration = 600 + metaBonus().time;
-    G.bossPlan[2].t = G.duration;
+    for (var bpi = 0; bpi < G.bossPlan.length; bpi++) {
+      if (G.bossPlan[bpi].id === 'shadowlord') G.bossPlan[bpi].t = G.duration;
+    }
+    G.feverT = 0;
+    G.waveMode = '';
+    G.nextEndlessBoss = G.duration + 75;
+    G.endlessBossCount = 0;
     G.t = 0;
     autoMoveTarget = null;
     G.kills = 0;
@@ -5128,6 +6336,7 @@
     progress.bestKills = Math.max(progress.bestKills, G.kills);
     saveProgress();
     publish();
+    submitRankingSafe();
     logEventSafe('run_end', (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') +
       ' · ' + fmtTime(survived) + ' · Lv.' + G.level + ' · 처치 ' + G.kills + ' · 점수 ' + score + (victory ? ' · 승리' : ''));
 
@@ -5197,6 +6406,8 @@
     $('hud').classList.add('hidden');
     $('menu').classList.remove('hidden');
     renderMenu();
+    loadRankings();
+    refreshDuelStats(true);
   }
 
   /* ---------------------------------------------------------------- 레벨업 */
@@ -5677,11 +6888,17 @@
       onDone: function (ok) {
         if (!b || b.dead) return;
         b.shield = false;
+        b.quizDone = true;
+        b.quizPending = false;
         banner(ok ? '방어막 파괴! 결정적 피해' : '방어막 파괴');
         shake(9);
         Audio.bossDie();
         damageEnemy(b, b.maxHp * (ok ? 0.11 : 0.05), false, { color: '#ffd166' });
         addParticles(b.x, b.y, 26, '#ffd166', 220, 3.4);
+        if (b.type === 'arithguard' && !b.dead) {
+          b.shieldT = ok ? 12 : 8;
+          toast(ok ? '수학 방어막 파괴! ' + b.shieldT + '초 동안 방어막이 꺼집니다' : '방어막이 잠시 꺼집니다');
+        }
       }
     });
   }
@@ -6109,7 +7326,8 @@
     var remain = Math.max(0, G.duration - G.t);
     $('timer').textContent = G.t >= G.duration ? fmtTime(G.t) : fmtTime(remain);
     $('timer').classList.toggle('danger', remain < 60 || !!G.boss);
-    $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브';
+    $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브' +
+      (G.feverT > 0 ? ' · 🔥 피버 ' + Math.ceil(G.feverT) + 's' : (G.t >= G.duration ? ' · ♾ 무한 생존 ' + (G.endlessBossCount || 0) + '단계' : ''));
 
     $('kill-label').textContent = '☠ ' + fmt(G.kills);
     $('gold-label').textContent = '◈ ' + fmt(G.gold);
@@ -6164,6 +7382,14 @@
 
     if (p.invuln > 0) p.invuln -= dt;
     if (p.hurt > 0) p.hurt -= dt;
+    if (G.feverT > 0) {
+      G.feverT -= dt;
+      if (G.feverT <= 0) {
+        G.feverT = 0;
+        if (G.waveMode === 'fever') G.waveMode = '';
+        toast('피버 웨이브 종료');
+      }
+    }
     if (p.s.regen > 0 && p.hp < p.s.maxHp) {
       p.hp = Math.min(p.s.maxHp, p.hp + p.s.regen * dt);
     }
@@ -6227,6 +7453,19 @@
 
   /* ---------------------------------------------------------------- 키보드 */
   function onKeyDown(e) {
+    if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return;
+    if (duelState && duelState.active) {
+      if (duelState.phase === 'play' && !duelState.locked && /^[1-4]$/.test(e.key)) {
+        var dbtns = $('duel-choices') ? $('duel-choices').querySelectorAll('.dq-choice') : [];
+        var dn = parseInt(e.key, 10) - 1;
+        if (dbtns[dn] && !dbtns[dn].disabled) dbtns[dn].click();
+      }
+      return;
+    }
+    if (duelMatch) {
+      if (e.key === 'Escape') cancelMatch();
+      return;
+    }
     if (G.state === 'levelup') {
       if (e.key === '1' || e.code === 'Digit1') { chooseOffer(0); }
       else if (e.key === '2' || e.code === 'Digit2') { chooseOffer(1); }
@@ -6270,6 +7509,13 @@
     } else {
       renderMenu();
     }
+    bindDuelAndRanking();
+    loadRankings();
+    refreshDuelStats(true);
+    setInterval(function () {
+      if (document.hidden) return;
+      if (G.state === 'menu' && !(duelState && duelState.active) && !duelMatch) loadRankings();
+    }, 9000);
     $('btn-start').addEventListener('click', function () { startRun(menuSel); });
     $('btn-pause').addEventListener('click', function () {
       if (G.state === 'play') pauseGame();
@@ -6304,6 +7550,14 @@
     /* 창/탭/폰이 닫힐 때 마지막 상태를 'ended'로 남깁니다. */
     window.addEventListener('pagehide', sendExitRecord);
     window.addEventListener('beforeunload', sendExitRecord);
+    window.addEventListener('pagehide', function () {
+      if (duelState && duelState.active && !duelState.finished && SYNC && SYNC.config().configured) {
+        try { SYNC.duelLeave(duelState.code, duelState.role, duelState.me.id).then(null, function () { }); } catch (err) { }
+      }
+      if (duelMatch && SYNC && SYNC.config().configured) {
+        try { SYNC.duelLeave(duelMatch.code, duelMatch.role, SYNC.pid()).then(null, function () { }); } catch (err) { }
+      }
+    });
 
     /* 뒤로가기 캐시에서 되돌아온 경우는 다시 'playing'으로 되돌립니다. */
     window.addEventListener('pageshow', function (e) {
@@ -6326,7 +7580,18 @@
     profile: profile,
     progress: progress,
     publish: publish,
-    version: '1.2.0'
+    ranking: { load: loadRankings, list: function () { return rankingCache; } },
+    duel: { state: function () { return duelState; }, match: function () { return duelMatch; }, makeSeededProblem: makeSeededProblem },
+    test: {
+      step: function (dt) { simulate(dt); },
+      render: function (t) { render(t || 0); },
+      addWeapon: addWeapon, addRelic: addRelic, spawnBoss: spawnBoss, spawnEnemy: spawnEnemy,
+      damageEnemy: damageEnemy, finishQuiz: finishQuiz, triggerWaveSpecial: triggerWaveSpecial,
+      chooseOffer: chooseOffer, closeModal: closeModal,
+      quizState: function () { return quizState; }
+    },
+    bosses: BOSSES,
+    version: '1.3.0'
   };
 
   init();
