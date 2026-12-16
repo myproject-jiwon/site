@@ -87,7 +87,10 @@
     { id: 'magnet', name: '자석', icon: '🧲', desc: '획득 범위 +12%', max: 6, base: 70, step: 55 },
     { id: 'regen', name: '재생', icon: '🌿', desc: '체력 재생 +0.25/s', max: 6, base: 90, step: 70 },
     { id: 'reroll', name: '리롤', icon: '🎲', desc: '시작 리롤 +1', max: 3, base: 150, step: 120 },
-    { id: 'fortune', name: '행운', icon: '🍀', desc: '행운 +4 (등급 상승)', max: 6, base: 100, step: 85 }
+    { id: 'fortune', name: '행운', icon: '🍀', desc: '행운 +4 (등급 상승)', max: 6, base: 100, step: 85 },
+    { id: 'armor', name: '수호의 인장', icon: '🛡️', desc: '방어력 +1.5', max: 8, base: 180, step: 130 },
+    { id: 'critDmg', name: '파멸의 각인', icon: '💥', desc: '치명타 피해 +10%', max: 8, base: 200, step: 150 },
+    { id: 'hourglass', name: '시간의 모래', icon: '⌛', desc: '최종 보스 출현 +1분 · 1회 구매', max: 1, base: 10000, step: 0 }
   ];
 
   var save = {
@@ -133,13 +136,16 @@
       atk: upgLevel('might') * 0.04,
       hp: upgLevel('vitality') * 10,
       crit: upgLevel('crit') * 0.015,
+      critDmg: upgLevel('critDmg') * 0.1,
+      armor: upgLevel('armor') * 1.5,
       atkSpeed: upgLevel('haste') * 0.03,
       spd: upgLevel('swift') * 0.02,
       gold: upgLevel('greed') * 0.12,
       pickup: upgLevel('magnet') * 0.12,
       regen: upgLevel('regen') * 0.25,
       reroll: upgLevel('reroll'),
-      luck: upgLevel('fortune') * 4
+      luck: upgLevel('fortune') * 4,
+      time: upgLevel('hourglass') * 60
     };
   }
 
@@ -257,7 +263,7 @@
   function currentRecord() {
     var unit = currentUnitInfo();
     var live = isLiveState(G.state);
-    var survived = (live || G.state === 'result') ? Math.min(G.t, G.duration) : 0;
+    var survived = (live || G.state === 'result') ? G.t : 0;
     return {
       id: SYNC ? SYNC.pid() : 'local',
       name: profile.name || '이름 없음',
@@ -990,6 +996,7 @@
     nextElite: 42,
     nextEvent: 26,
     nextBossIdx: 0,
+    durationReached: false,
     bossPlan: [
       { t: 180, id: 'boneking' },
       { t: 360, id: 'abyssmage' },
@@ -1049,11 +1056,11 @@
     s.maxHp = cls.hp + m.hp + p.bonus.maxHp;
     s.atkMul = (cls.atk / 100) * (1 + m.atk + p.bonus.atk + reli.atk);
     s.crit = clamp(cls.crit / 100 + m.crit + p.bonus.crit + reli.crit, 0, 0.95);
-    s.critDmg = cls.critDmg / 100 + p.bonus.critDmg + reli.critDmg;
+    s.critDmg = cls.critDmg / 100 + m.critDmg + p.bonus.critDmg + reli.critDmg;
     s.atkSpeed = 1 + m.atkSpeed + p.bonus.atkSpeed + reli.atkSpeed + clsAtkSpeed;
     s.spd = (cls.spd / 100) * (1 + m.spd + p.bonus.spd + reli.spd + clsSpd);
     s.pickup = 74 * (1 + m.pickup + p.bonus.pickup + reli.pickup);
-    s.armor = p.bonus.armor + reli.armor;
+    s.armor = m.armor + p.bonus.armor + reli.armor;
     s.regen = cls.regen + m.regen + p.bonus.regen + reli.regen;
     s.luck = cls.luck + m.luck + p.bonus.luck + reli.luck;
     s.damageReduce = cls.id === 'vanguard' ? 0.15 : 0;
@@ -1293,10 +1300,7 @@
         G.gems.push({ x: e.x + Math.cos(ga) * gd, y: e.y + Math.sin(ga) * gd, vx: 0, vy: 0, val: 8, r: 7, life: 40 });
       }
       addBeacon('reward', e.x, e.y);
-      if (e.id === 'shadowlord') {
-        G.victory = true;
-        setTimeout(function () { endRun(true); }, 900);
-      }
+      if (e.id === 'shadowlord') G.victory = true;
     }
     if (e.goblin) {
       for (var gg = 0; gg < 9; gg++) {
@@ -1318,7 +1322,7 @@
     shake(14);
     addParticles(G.player.x, G.player.y, 40, '#ff5f6d', 260, 4, 0.9);
     Audio.bossDie();
-    setTimeout(function () { endRun(false); }, 700);
+    setTimeout(function () { endRun(G.victory); }, 700);
   }
 
   /* ---------------------------------------------------------------- 무기 동작 */
@@ -4845,6 +4849,8 @@
 
   /* ---------------------------------------------------------------- 런 시작/종료 */
   function resetGame() {
+    G.duration = 600 + metaBonus().time;
+    G.bossPlan[2].t = G.duration;
     G.t = 0;
     G.kills = 0;
     G.gold = 0;
@@ -4856,6 +4862,7 @@
     G.nextElite = 40;
     G.nextEvent = 24;
     G.nextBossIdx = 0;
+    G.durationReached = false;
     G.enemies = [];
     G.projectiles = [];
     G.eprojectiles = [];
@@ -4916,7 +4923,7 @@
     applyProfileToUI();
     Audio.unlock();
     Audio.click();
-    banner(profile.name + ' 님 · 10분을 버텨라');
+    banner(profile.name + ' 님 · ' + fmtTime(G.duration) + ' 최종 보스전');
     resize();
     if (!progress.firstSeen) { progress.firstSeen = Date.now(); saveProgress(); }
     logEventSafe('run_start', (G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤') + ' · ' + G.cls.name);
@@ -4926,7 +4933,7 @@
   function endRun(victory) {
     if (G.state === 'result') return;
     G.state = 'result';
-    var survived = Math.min(G.t, G.duration);
+    var survived = G.t;
     var bonus = victory ? 250 : 0;
     var earned = Math.floor(G.gold + bonus);
 
@@ -5005,16 +5012,12 @@
     Audio.levelup();
   }
 
-  /* 10분(600초)이 지나면 play뿐 아니라 어느 live 상태에서든 결과 화면으로 넘깁니다.
-     지혜의 시험·카드 선택 창이 10분 경계에 걸려 있어도 런이 'playing'으로 남지 않습니다. */
+  /* 10분은 최종 보스가 등장하는 시점이며, 이후에도 런을 계속할 수 있습니다. */
   function checkTimeUp() {
-    if (!G.player || G.over) return false;
-    if (!isLiveState(G.state)) return false;
-    if (!(G.t >= G.duration)) return false;
-    G.t = G.duration;
-    if (G.state === 'quiz') quizState = null;
-    endRun(G.victory);
-    return true;
+    if (!G.player || G.durationReached || G.t < G.duration || !isLiveState(G.state)) return false;
+    G.durationReached = true;
+    banner('10분 생존 성공! 계속해서 싸우세요');
+    return false;
   }
 
   function goMenu() {
@@ -5857,7 +5860,8 @@
     var unitName = G.unit ? (G.unit.no + '. ' + G.unit.name) : '전체 단원 랜덤';
     openModal('<div class="modal-head"><h2>일시정지</h2><p>' + escapeHtml(profile.name || '') +
       (profile.group ? ' · ' + escapeHtml(profile.group) : '') + ' · ' +
-      fmtTime(G.t) + ' / 10:00 · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
+      fmtTime(G.t) + (G.t >= G.duration ? ' · 무한 생존' : ' / ' + fmtTime(G.duration)) +
+      ' · ' + G.cls.name + ' · ' + unitName + '</p></div>' +
       stats + loadout + quizStatsHTML() +
       '<div class="modal-foot">' +
       '<button class="btn primary" id="btn-resume">계속하기</button>' +
@@ -5927,7 +5931,7 @@
     $('lvl-text').textContent = 'Lv.' + G.level;
 
     var remain = Math.max(0, G.duration - G.t);
-    $('timer').textContent = fmtTime(remain);
+    $('timer').textContent = G.t >= G.duration ? fmtTime(G.t) : fmtTime(remain);
     $('timer').classList.toggle('danger', remain < 60 || !!G.boss);
     $('wave-label').textContent = (G.unit ? (G.unit.no + '단원 · ') : '랜덤 · ') + G.wave + ' 웨이브';
 
@@ -6030,7 +6034,7 @@
       acc = 0;
     }
 
-    /* 10분이 지나면 어느 live 상태에서든 결과 화면으로 넘깁니다. */
+    /* 10분은 무한 생존 구간의 시작일 뿐 런을 종료하지 않습니다. */
     checkTimeUp();
 
     render(ts / 1000);
